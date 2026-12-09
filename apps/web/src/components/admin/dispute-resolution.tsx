@@ -2,7 +2,7 @@
 
 import { startTransition, useActionState, useState } from "react";
 import { updateDispute, type DisputeInput } from "@/app/actions/admin";
-import { Button, Display, KeyValue } from "@/components/ui";
+import { Button, Display } from "@/components/ui";
 import { pkr } from "@/lib/cn";
 import { ConfirmDialog } from "./confirm-dialog";
 import { ActionNotice, BoxSelect, BoxStatic, BoxTextarea, outlineButton } from "./fields";
@@ -12,7 +12,6 @@ export function DisputeResolution({
   advance,
   resolved,
   outcomes,
-  rules,
   disputeId,
   refund,
   closedNote,
@@ -22,11 +21,10 @@ export function DisputeResolution({
   advance: number | null;
   resolved?: boolean;
   outcomes: string[];
-  rules: [string, string][];
-  /** Live dispute (API id): actions go to the API. Without it the screen is simulated (demo data). */
-  disputeId?: string;
-  /** Payment the refund goes to (live only); null when the API doesn't give admins the booking's payments. */
-  refund?: { paymentId: string; refundableMinor: number; advance: number } | null;
+  /** Dispute id: actions go to the API. */
+  disputeId: string;
+  /** Payment the refund goes to; null when the API doesn't give admins the booking's payments. */
+  refund: { paymentId: string; refundableMinor: number; advance: number } | null;
   /** Message shown for a closed case (e.g. the recorded resolution). */
   closedNote?: string;
 }) {
@@ -144,15 +142,10 @@ export function DisputeResolution({
         </div>
       )}
 
-      <div className="mt-8 border-t border-line pt-4">
-        <h3 className="text-sm font-bold">Refund rules</h3>
-        <KeyValue items={rules} className="mt-1 text-sm" />
-      </div>
-
       <ConfirmDialog
         open={confirm === "refund"}
         title={refundAmount === null ? "Refund the protected advance?" : `Refund ${pkr(refundAmount)}?`}
-        body="The protected advance returns to the customer's original payment method within 5–7 working days. The vendor is notified."
+        body="The protected advance is refunded to the customer. The vendor is notified."
         confirmLabel="Confirm refund"
         onClose={() => setConfirm(null)}
         onConfirm={() => {

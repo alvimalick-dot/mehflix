@@ -1,19 +1,22 @@
-import { PageHeader, StateStrip } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { DataTable, type TableRow } from "@/components/admin/data-table";
 import { moderateReviews } from "@/app/actions/admin";
 import { getReviewsForModeration, shortId } from "@/lib/api/admin";
-import { load } from "@/lib/api/load";
-import { flaggedReviews } from "@/lib/mock-admin";
+import { loadOrError } from "@/lib/api/load";
 
 export const metadata = { title: "Review moderation · MEHFLIX admin" };
 
 export default async function ReviewsPage() {
-  const loaded = await load(
-    () => getReviewsForModeration({ status: "pending" }),
-    () => ({ items: flaggedReviews, total: 14, page: 1, pageSize: flaggedReviews.length }),
-    { needsAuth: true },
-  );
-  const live = loaded.source === "api";
+  const loaded = await loadOrError(() => getReviewsForModeration({ status: "pending" }), { signInNext: "/admin/reviews" });
+  if (!loaded.ok) {
+    return (
+      <div>
+        <PageHeader crumbs={[{ label: "Reviews", href: "/admin/reviews" }, { label: "Operations" }]} title="Review moderation" />
+        <LoadError message={loaded.message} retryHref="/admin/reviews" />
+      </div>
+    );
+  }
   const { items, total } = loaded.data;
 
   const rows: TableRow[] = items.map((r) => ({
@@ -44,8 +47,8 @@ export default async function ReviewsPage() {
         subtitle="Check flagged marketplace reviews and record decisions."
       />
       <DataTable
-        title={live ? "Reviews awaiting moderation" : "Flagged reviews"}
-        columns={["Review", "Vendor", "Rating", live ? "Review text" : "Reason", "Status"]}
+        title="Reviews awaiting moderation"
+        columns={["Review", "Vendor", "Rating", "Review text", "Status"]}
         rows={rows}
         total={total}
         noun="reviews"
@@ -54,28 +57,23 @@ export default async function ReviewsPage() {
           {
             label: "Keep review",
             done: "Kept",
-            run: live ? moderateReviews.bind(null, "publish") : undefined,
-            confirm: live
-              ? { title: "Publish the selected reviews?", body: "They appear on the vendor pages and count towards the rating.", confirmLabel: "Keep reviews" }
-              : undefined,
+            run: moderateReviews.bind(null, "publish"),
+            confirm: { title: "Publish the selected reviews?", body: "They appear on the vendor pages and count towards the rating.", confirmLabel: "Keep reviews" },
           },
           {
             label: "Hide selected",
             done: "Hidden from vendor pages",
             tone: "danger",
-            run: live ? moderateReviews.bind(null, "reject") : undefined,
-            confirm: live
-              ? {
-                  title: "Hide the selected reviews?",
-                  body: "They are removed from vendor pages and the vendor rating is recalculated. This is recorded in the audit log.",
-                  confirmLabel: "Hide reviews",
-                  tone: "danger",
-                }
-              : undefined,
+            run: moderateReviews.bind(null, "reject"),
+            confirm: {
+              title: "Hide the selected reviews?",
+              body: "They are removed from vendor pages and the vendor rating is recalculated. This is recorded in the audit log.",
+              confirmLabel: "Hide reviews",
+              tone: "danger",
+            },
           },
         ]}
       />
-      <StateStrip empty="No records to display" error="Couldn't load reviews" emptyAction="Clear filters" />
     </div>
   );
 }

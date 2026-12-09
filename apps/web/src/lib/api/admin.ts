@@ -1,6 +1,6 @@
 /**
  * Marketplace admin data (`/api/admin/*`, `/api/config/*`, `/api/notifications`).
- * Adapters map API JSON into the shapes `lib/mock-admin.ts` and `components/admin/*` already use,
+ * Adapters map API JSON into the shapes in `lib/types/admin.ts` that `components/admin/*` use,
  * so the screens don't change when the API does. Every read here needs a reviewer or super_admin session.
  */
 import type { Tier } from "@/components/ui";

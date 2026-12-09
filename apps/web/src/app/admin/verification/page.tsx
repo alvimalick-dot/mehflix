@@ -1,19 +1,24 @@
 import Link from "next/link";
-import { PageHeader, StateStrip } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { DataTable, type TableRow } from "@/components/admin/data-table";
 import { getVerificationQueue } from "@/lib/api/admin";
-import { load } from "@/lib/api/load";
-import { verifications } from "@/lib/mock-admin";
+import { loadOrError } from "@/lib/api/load";
 
 export const metadata = { title: "Verification queue · MEHFLIX admin" };
 
 const NO_ENDPOINT = "Not available yet: the API has no endpoint for assigning or escalating applications.";
 
 export default async function VerificationQueuePage() {
-  const loaded = await load(getVerificationQueue, () => ({ items: verifications, total: 24, page: 1, pageSize: verifications.length }), {
-    needsAuth: true,
-  });
-  const live = loaded.source === "api";
+  const loaded = await loadOrError(getVerificationQueue, { signInNext: "/admin/verification" });
+  if (!loaded.ok) {
+    return (
+      <div>
+        <PageHeader crumbs={[{ label: "Verification", href: "/admin/verification" }, { label: "Operations" }]} title="Verification queue" />
+        <LoadError message={loaded.message} retryHref="/admin/verification" />
+      </div>
+    );
+  }
   const { items, total } = loaded.data;
 
   const rows: TableRow[] = items.map((v) => ({
@@ -58,11 +63,10 @@ export default async function VerificationQueuePage() {
         total={total}
         noun="applications"
         bulkActions={[
-          { label: "Assign to me", done: "Assigned to Sana Noor", unavailable: live ? NO_ENDPOINT : undefined },
-          { label: "Escalate", done: "Escalated", unavailable: live ? NO_ENDPOINT : undefined },
+          { label: "Assign to me", done: "Assigned to you", unavailable: NO_ENDPOINT },
+          { label: "Escalate", done: "Escalated", unavailable: NO_ENDPOINT },
         ]}
       />
-      <StateStrip empty="No records to display" error="Couldn't load verification" emptyAction="Clear filters" />
     </div>
   );
 }
