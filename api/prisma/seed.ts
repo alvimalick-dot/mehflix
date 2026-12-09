@@ -56,6 +56,11 @@ async function main(): Promise<void> {
   const soundOwnerId = await upsertAccount("owner.sound@mehflix.pk", "Pulse Sound & Lights", Role.vendor);
   const decorOwnerId = await upsertAccount("owner.decor@mehflix.pk", "Royal Stage & Decor", Role.vendor);
   const cateringOwnerId = await upsertAccount("owner.catering@mehflix.pk", "Spice Route Catering", Role.vendor);
+  // A second vendor per category, so the team always has a replacement to suggest.
+  const venue2OwnerId = await upsertAccount("owner.venue2@mehflix.pk", "Margalla Marquee", Role.vendor);
+  const sound2OwnerId = await upsertAccount("owner.sound2@mehflix.pk", "Echo Audio Works", Role.vendor);
+  const decor2OwnerId = await upsertAccount("owner.decor2@mehflix.pk", "Gul Mehndi Decor", Role.vendor);
+  const catering2OwnerId = await upsertAccount("owner.catering2@mehflix.pk", "Dastarkhwan Caterers", Role.vendor);
 
   // -------------------------------------------------------------------------
   // Cities (launch: Islamabad / Rawalpindi)
@@ -478,6 +483,62 @@ async function main(): Promise<void> {
       ratingCount: 21,
       fields: { cuisine: "Pakistani" },
     },
+    {
+      ownerUserId: venue2OwnerId,
+      category: "venues",
+      subtype: "banquet_hall",
+      cityId: islamabad.id,
+      businessName: "Margalla Marquee",
+      slug: "margalla-marquee",
+      description: "Garden marquee at the foot of the Margalla Hills for up to 600 guests.",
+      phone: "+923001110005",
+      tier: TrustTier.verified,
+      ratingAvg: "4.40",
+      ratingCount: 17,
+      fields: { capacity: 600, indoor: false, parking: true },
+    },
+    {
+      ownerUserId: sound2OwnerId,
+      category: "sound_lights",
+      subtype: "pa_system",
+      cityId: rawalpindi.id,
+      businessName: "Echo Audio Works",
+      slug: "echo-audio-works",
+      description: "PA, DJ sound and wedding lighting for halls and lawns.",
+      phone: "+923001110006",
+      tier: TrustTier.verified,
+      ratingAvg: "4.20",
+      ratingCount: 8,
+      fields: { wattage: 12000 },
+    },
+    {
+      ownerUserId: decor2OwnerId,
+      category: "stage_decor",
+      subtype: "stage",
+      cityId: islamabad.id,
+      businessName: "Gul Mehndi Decor",
+      slug: "gul-mehndi-decor",
+      description: "Mehndi stages, florals and colourful wedding decor.",
+      phone: "+923001110007",
+      tier: TrustTier.verified,
+      ratingAvg: "4.40",
+      ratingCount: 14,
+      fields: {},
+    },
+    {
+      ownerUserId: catering2OwnerId,
+      category: "catering",
+      subtype: "buffet",
+      cityId: rawalpindi.id,
+      businessName: "Dastarkhwan Caterers",
+      slug: "dastarkhwan-caterers",
+      description: "Wedding and family buffets with live BBQ and desi menus.",
+      phone: "+923001110008",
+      tier: TrustTier.verified,
+      ratingAvg: "4.50",
+      ratingCount: 26,
+      fields: { cuisine: "Pakistani" },
+    },
   ] as const;
 
   const vendors: Record<string, string> = {};
@@ -555,6 +616,38 @@ async function main(): Promise<void> {
       price: 350000,
       capacity: 200,
     },
+    {
+      id: "22222222-2222-4222-8222-222222222206",
+      vendor: "margalla-marquee",
+      name: "Garden Marquee (Evening)",
+      pricingMode: PricingMode.fixed,
+      price: 180000,
+      capacity: 600,
+    },
+    {
+      id: "22222222-2222-4222-8222-222222222207",
+      vendor: "echo-audio-works",
+      name: "Wedding Sound + DJ",
+      pricingMode: PricingMode.fixed,
+      price: 90000,
+      capacity: null,
+    },
+    {
+      id: "22222222-2222-4222-8222-222222222208",
+      vendor: "gul-mehndi-decor",
+      name: "Mehndi Stage & Florals",
+      pricingMode: PricingMode.fixed,
+      price: 100000,
+      capacity: null,
+    },
+    {
+      id: "22222222-2222-4222-8222-222222222209",
+      vendor: "dastarkhwan-caterers",
+      name: "Wedding Buffet (up to 300 guests)",
+      pricingMode: PricingMode.fixed,
+      price: 420000,
+      capacity: 300,
+    },
   ] as const;
 
   for (const p of packageSeed) {
@@ -583,7 +676,8 @@ async function main(): Promise<void> {
 
   console.log("Seed complete.");
   console.log("  accounts: admin@mehflix.pk, reviewer@mehflix.pk, customer@mehflix.pk, member@mehflix.pk");
-  console.log("  vendors : skyline-grand-hall, pulse-sound-lights, royal-stage-decor, spice-route-catering");
+  console.log("  vendors : skyline-grand-hall, pulse-sound-lights, royal-stage-decor, spice-route-catering,");
+  console.log("            margalla-marquee, echo-audio-works, gul-mehndi-decor, dastarkhwan-caterers");
   console.log("  cities  : islamabad, rawalpindi (launch)");
   console.log("  launch categories: " + categorySeed.map((c) => c.slug).join(", "));
   console.log("  launch event types: " + eventTypeSeed.map((e) => e.code).join(", "));

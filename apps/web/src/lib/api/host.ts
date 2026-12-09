@@ -643,6 +643,14 @@ export async function getInbox(threadParam?: string): Promise<Inbox> {
 export type LiveNotice = Notice & { live: boolean };
 
 const NOTICE_COPY: Record<string, { kind: Notice["kind"]; title: string; body?: string }> = {
+  "plan.submitted": { kind: "quote", title: "Plan sent to Mehflix", body: "Our team will check each vendor and send you one price" },
+  "plan.in_review": { kind: "quote", title: "Our team is on your plan", body: "We are checking with the vendors" },
+  "plan.proposal_ready": { kind: "quote", title: "Your price proposal is ready", body: "Review it, ask for a better price or accept" },
+  "plan.accepted": { kind: "quote", title: "Proposal accepted", body: "Pay the booking amount to lock your vendors" },
+  "plan.booked": { kind: "payment", title: "Booking amount received", body: "Our team is booking your vendors" },
+  "plan.event_manager": { kind: "team", title: "Your event manager is set" },
+  "plan.message": { kind: "message", title: "New message from the Mehflix team" },
+  "plan.completed": { kind: "event", title: "Event complete", body: "Tell us how it went" },
   "event.created": { kind: "event", title: "Event created", body: "Your run sheet is ready to fill" },
   "quote_request.received": { kind: "quote", title: "Quote request sent" },
   "quote.received": { kind: "quote", title: "Quote received", body: "A vendor replied to your request" },
@@ -661,11 +669,8 @@ const NOTICE_COPY: Record<string, { kind: Notice["kind"]; title: string; body?: 
 
 function noticeHref(payload: unknown): string {
   const id = (k: string) => str(payload, k);
-  if (id("conversationId")) return `/host/inbox?thread=${id("conversationId")}`;
-  if (id("quoteId")) return `/host/quotes/${id("quoteId")}`;
+  if (id("planId")) return `/host/plans/${id("planId")}`;
   if (id("bookingId")) return `/host/bookings/${id("bookingId")}`;
-  if (id("quoteRequestId")) return "/host/quotes";
-  if (id("eventId")) return `/host/events/${id("eventId")}`;
   return "/host/notifications";
 }
 
@@ -673,7 +678,7 @@ export async function getNotifications(): Promise<LiveNotice[]> {
   const res = await api<unknown>("/api/notifications", { auth: "required", query: { pageSize: 50 } });
   return listOf<Obj>(res).map((n) => {
     const type = str(n, "type") ?? "";
-    const copy = NOTICE_COPY[type] ?? { kind: type.startsWith("payment") ? "payment" : type.startsWith("quote") ? "quote" : "booking", title: type.replace(/[._]/g, " ") || "Update" };
+    const copy = NOTICE_COPY[type] ?? { kind: type.startsWith("payment") ? "payment" : type.startsWith("quote") || type.startsWith("plan") ? "quote" : "booking", title: type.replace(/[._]/g, " ") || "Update" };
     const payload = pick<Obj>(n, "payload");
     const bookingId = str(payload, "bookingId");
     return {

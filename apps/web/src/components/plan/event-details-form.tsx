@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import { saveEventDetails, type FormState } from "@/app/actions/plan";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui";
 
@@ -52,7 +52,15 @@ export function EventDetailsForm({
   }
 
   return (
-    <form action={action} className="grid gap-4">
+    <form
+      // Submitting through onSubmit (not the action prop) stops React resetting the form, which left the event type showing "Choose…".
+      onSubmit={(e) => {
+        e.preventDefault();
+        const data = new FormData(e.currentTarget);
+        startTransition(() => action(data));
+      }}
+      className="grid gap-4"
+    >
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Type of event" htmlFor="plan-type">
           <Select id="plan-type" name="eventType" value={eventType} onChange={(e) => setEventType(e.target.value)} required>

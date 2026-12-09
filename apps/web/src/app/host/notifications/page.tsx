@@ -12,7 +12,7 @@ import type { Notice } from "@/lib/types/host";
 export const metadata: Metadata = { title: "Notifications · MEHFLIX" };
 
 const kind: Record<Notice["kind"], { label: string; cls: string }> = {
-  quote: { label: "Quote", cls: "bg-rev-blue" },
+  quote: { label: "Plan", cls: "bg-rev-blue" },
   booking: { label: "Booking", cls: "bg-paper" },
   payment: { label: "Payment", cls: "bg-ink text-white" },
   team: { label: "Team", cls: "bg-rev-yellow" },
@@ -36,7 +36,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   const filters = [
     { key: "all", label: "All" },
     { key: "unread", label: "Unread" },
-    { key: "quote", label: "Quotes" },
+    { key: "quote", label: "Plans" },
     { key: "booking", label: "Bookings and payments" },
   ];
   const activeIdx = Math.max(0, filters.findIndex((f) => f.key === filter));
@@ -53,7 +53,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
       <PageHeader
         crumbs={[{ label: "Overview", href: "/host" }, { label: "Notifications" }]}
         title="Notifications"
-        subtitle={`${unread} unread · quote and booking updates`}
+        subtitle={`${unread} unread · plan and booking updates`}
         actions={
           live && unread > 0 ? (
             <ActionButton action={markAllNotificationsRead} className={buttonClass("secondary")} pendingLabel="Marking…">

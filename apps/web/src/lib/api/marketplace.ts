@@ -61,7 +61,8 @@ export type PriceDisplay = { mode: "starting_from" | "range" | "on_request" | "f
 const UNIT_LABEL: Record<string, string> = { per_head: "per head", per_dish: "per dish", per_day: "per day", per_event: "per event" };
 
 /** The one price line customers see. Venues: place only. Catering: a range. Decor and the rest: priced by our team. */
-export function priceText(p: PriceDisplay | undefined, categorySlug: string): string {
+export function priceText(p: PriceDisplay | null | undefined, categorySlug: string): string {
+  p = customerPrice(p, categorySlug);
   if (!p || p.mode === "on_request" || !p.from) return "Priced by our team";
   const unit = p.unit && p.unit !== "per_event" ? ` ${UNIT_LABEL[p.unit] ?? p.unit.replace(/_/g, " ")}` : "";
   const from = rupees(p.from).toLocaleString("en-PK");
@@ -69,7 +70,13 @@ export function priceText(p: PriceDisplay | undefined, categorySlug: string): st
   return `From PKR ${from}${unit}${categorySlug === "venues" ? " (venue only)" : ""}`;
 }
 
-export type UiVendor = Vendor & { id: string; images: string[]; priceDisplay: PriceDisplay | null };
+/** Only these categories show customers a price; everything else is priced by our team. */
+const PRICED_CATEGORIES = new Set(["venues", "catering"]);
+function customerPrice(p: PriceDisplay | null | undefined, categorySlug: string): PriceDisplay | null {
+  return p && PRICED_CATEGORIES.has(categorySlug) ? p : null;
+}
+
+export type UiVendor =Vendor & { id: string; images: string[]; priceDisplay: PriceDisplay | null };
 
 export function toUiVendor(v: ApiVendor): UiVendor {
   const slug = pick<string>(v, "slug");
@@ -101,7 +108,7 @@ export function toUiVendor(v: ApiVendor): UiVendor {
     reviews: Number(pick(v, "ratingCount", "reviewCount") ?? 0),
     from: prices.length ? Math.min(...prices) : 0,
     priceText: priceText(pick<PriceDisplay>(v, "priceDisplay"), categorySlug),
-    priceDisplay: pick<PriceDisplay>(v, "priceDisplay") ?? null,
+    priceDisplay: customerPrice(pick<PriceDisplay>(v, "priceDisplay"), categorySlug),
     image: images[0] ?? placeholderImages(categorySlug, slug)[0]!,
     images,
     capacity: maxGuests > 0 ? `Up to ${maxGuests.toLocaleString("en-PK")} guests` : undefined,
