@@ -1,22 +1,32 @@
 import Link from "next/link";
 import { PageHeader, StateStrip } from "@/components/ui";
+import { DataSourceBadge } from "@/components/ui/data-source";
+import { load } from "@/lib/api/load";
+import { getVendorBookings } from "@/lib/api/partner";
 import { cn, pkr } from "@/lib/cn";
-import { bookingStatusLabel, partnerBookings, type BookingStatus } from "@/lib/mock-partner";
+import { bookingStatusLabel, partnerBookings, type BookingStatus, type PartnerBooking } from "@/lib/mock-partner";
 
 export const metadata = { title: "Bookings · Partner workspace · MEHFLIX" };
 
 const FILTERS: { id: "all" | BookingStatus; label: string }[] = [
   { id: "all", label: "All" },
+  { id: "requested", label: "Requested" },
   { id: "accepted", label: "Accepted" },
   { id: "paid", label: "Advance paid" },
   { id: "completed", label: "Completed" },
 ];
 
 const statusTone: Record<BookingStatus, string> = {
+  requested: "bg-rev-yellow",
   paid: "bg-ink text-white",
   accepted: "bg-rev-blue",
   completed: "bg-paper",
+  cancelled: "bg-paper text-muted",
+  rejected: "bg-paper text-muted",
+  expired: "bg-paper text-muted",
 };
+
+const PAGE_SIZE = 10;
 
 function StatusTag({ status }: { status: BookingStatus }) {
   return (
@@ -29,21 +39,27 @@ function StatusTag({ status }: { status: BookingStatus }) {
 export default async function BookingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; sort?: string }>;
+  searchParams: Promise<{ status?: string; sort?: string; page?: string }>;
 }) {
   const sp = await searchParams;
+  const loaded = await load<PartnerBooking[]>(getVendorBookings, partnerBookings, { needsAuth: true });
   const status = FILTERS.some((f) => f.id === sp.status) ? (sp.status as (typeof FILTERS)[number]["id"]) : "all";
   const sort = sp.sort === "desc" ? "desc" : "asc";
-  const rows = partnerBookings
+  const matching = loaded.data
     .filter((b) => status === "all" || b.status === status)
     .sort((a, b) => (sort === "asc" ? a.isoDate.localeCompare(b.isoDate) : b.isoDate.localeCompare(a.isoDate)));
-  const qs = (p: { status?: string; sort?: string }) => {
+  const pages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
+  const page = Math.min(pages, Math.max(1, Number(sp.page) || 1));
+  const rows = matching.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const qs = (p: { status?: string; sort?: string; page?: number }) => {
     const q = new URLSearchParams({ status: p.status ?? status, sort: p.sort ?? sort });
+    if (p.page && p.page > 1) q.set("page", String(p.page));
     return `/partner/bookings?${q}`;
   };
 
   return (
     <>
+      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Bookings" }, { label: "Partner" }]}
         title="Bookings"
@@ -110,7 +126,7 @@ export default async function BookingsPage({
                       </Link>
                     </td>
                     <td className="px-2.5 py-5">{b.date}</td>
-                    <td className="px-2.5 py-5">{b.city}</td>
+                    <td className="px-2.5 py-5">{b.city || "—"}</td>
                     <td className="px-2.5 py-5">{pkr(b.total)}</td>
                     <td className="px-2.5 py-5">
                       <StatusTag status={b.status} />
@@ -129,7 +145,7 @@ export default async function BookingsPage({
                       {b.event} · {bookingStatusLabel[b.status]}
                     </span>
                     <span className="mt-0.5 block text-sm tnum">
-                      {b.date} · {b.city} · {pkr(b.total)}
+                      {[b.date, b.city, pkr(b.total)].filter(Boolean).join(" · ")}
                     </span>
                   </Link>
                 </li>
@@ -141,27 +157,40 @@ export default async function BookingsPage({
         <nav aria-label="Pagination" className="mt-8 flex justify-end">
           <ul className="flex items-center border border-line bg-white text-sm font-bold tnum">
             <li>
-              <span aria-disabled className="flex min-h-11 min-w-11 items-center justify-center text-muted">
-                <span aria-hidden>‹</span>
-                <span className="sr-only">Previous page</span>
-              </span>
+              {page > 1 ? (
+                <Link href={qs({ page: page - 1 })} className="flex min-h-11 min-w-11 items-center justify-center hover:bg-paper" aria-label="Previous page">
+                  <span aria-hidden>‹</span>
+                </Link>
+              ) : (
+                <span aria-disabled className="flex min-h-11 min-w-11 items-center justify-center text-muted">
+                  <span aria-hidden>‹</span>
+                  <span className="sr-only">Previous page</span>
+                </span>
+              )}
             </li>
-            {[1, 2, 3].map((p) => (
+            {Array.from({ length: pages }, (_, i) => i + 1).map((p) => (
               <li key={p}>
                 <Link
-                  href={qs({})}
-                  aria-current={p === 1 ? "page" : undefined}
+                  href={qs({ page: p })}
+                  aria-current={p === page ? "page" : undefined}
                   aria-label={`Page ${p}`}
-                  className={cn("flex min-h-11 min-w-11 items-center justify-center", p === 1 ? "underline underline-offset-4" : "hover:bg-paper")}
+                  className={cn("flex min-h-11 min-w-11 items-center justify-center", p === page ? "underline underline-offset-4" : "hover:bg-paper")}
                 >
                   {p}
                 </Link>
               </li>
             ))}
             <li>
-              <Link href={qs({})} className="flex min-h-11 min-w-11 items-center justify-center hover:bg-paper" aria-label="Next page">
-                <span aria-hidden>›</span>
-              </Link>
+              {page < pages ? (
+                <Link href={qs({ page: page + 1 })} className="flex min-h-11 min-w-11 items-center justify-center hover:bg-paper" aria-label="Next page">
+                  <span aria-hidden>›</span>
+                </Link>
+              ) : (
+                <span aria-disabled className="flex min-h-11 min-w-11 items-center justify-center text-muted">
+                  <span aria-hidden>›</span>
+                  <span className="sr-only">Next page</span>
+                </span>
+              )}
             </li>
           </ul>
         </nav>

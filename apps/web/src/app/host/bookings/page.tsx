@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader, StateStrip, StatusPill, Tabs, type RunStatus } from "@/components/ui";
+import { DataSourceBadge } from "@/components/ui/data-source";
+import { bookingRef, demoBooking, getHostBookings } from "@/lib/api/host";
+import { load } from "@/lib/api/load";
 import { pkr } from "@/lib/cn";
-import { bookings, type BookingStage } from "@/lib/mock-host-bookings";
+import { bookings as demoBookings, type BookingStage } from "@/lib/mock-host-bookings";
 
 export const metadata: Metadata = { title: "Bookings · MEHFLIX" };
 
@@ -13,21 +16,29 @@ const pill: Record<BookingStage, { status: RunStatus; label: string }> = {
   completed: { status: "booked", label: "Completed" },
 };
 
-export default function BookingsPage() {
-  const upcoming = bookings.filter((b) => b.stage !== "completed");
-  const past = bookings.filter((b) => b.stage === "completed");
+const pad = (n: number) => String(n).padStart(2, "0");
+
+export default async function BookingsPage() {
+  const loaded = await load(getHostBookings, () => demoBookings.map(demoBooking), { needsAuth: true });
+  const bookings = loaded.data;
+  const upcoming = bookings.filter((b) => b.stage !== "completed" && !b.closed);
+  const past = bookings.filter((b) => b.stage === "completed" || b.closed);
   return (
     <>
+      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Overview", href: "/host" }, { label: "Bookings" }]}
         title="Bookings"
         subtitle={`${upcoming.length} upcoming · ${past.length} completed`}
       />
-      <Tabs className="mb-6" items={[{ label: `Upcoming · 0${upcoming.length}` }, { label: `Completed · 0${past.length}` }]} />
+      <Tabs className="mb-6" items={[{ label: `Upcoming · ${pad(upcoming.length)}` }, { label: `Completed · ${pad(past.length)}` }]} />
 
+      {bookings.length === 0 && (
+        <p className="border-[1.5px] border-ink bg-white p-5">No bookings yet. Accept a quote to book a vendor.</p>
+      )}
       <ul className="flex flex-col gap-3">
         {bookings.map((b) => {
-          const p = pill[b.stage];
+          const p = b.closed ? { status: "declined" as RunStatus, label: b.statusLabel ?? "Closed" } : pill[b.stage];
           return (
             <li key={b.id}>
               <Link
@@ -40,7 +51,7 @@ export default function BookingsPage() {
                     {b.activity} · {b.vendor}
                   </span>
                   <span className="block text-sm text-muted tnum">
-                    Booking {b.id} · {b.event} · {b.date}
+                    Booking {bookingRef(b.id)} · {b.event} · {b.date}
                   </span>
                 </span>
                 <span className="text-sm tnum md:text-right md:whitespace-nowrap">

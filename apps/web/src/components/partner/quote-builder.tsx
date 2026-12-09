@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useId, useState, useTransition } from "react";
+import { sendQuote } from "@/app/actions/partner";
 import { Button, ButtonLink, Card, Display, PageHeader } from "@/components/ui";
 import type { Revision } from "@/components/ui/production";
 import { pkr } from "@/lib/cn";
@@ -19,6 +20,9 @@ export function QuoteBuilder({ request, revisions }: { request: PartnerRequest; 
   const [advancePct, setAdvancePct] = useState(draftQuote.advancePct);
   const [terms, setTerms] = useState(draftQuote.terms);
   const [sent, setSent] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [sending, startSending] = useTransition();
 
   const total = lines.reduce((s, l) => s + l.amount, 0);
   const advance = Math.round((total * advancePct) / 100);
@@ -49,6 +53,7 @@ export function QuoteBuilder({ request, revisions }: { request: PartnerRequest; 
           <p className="font-bold tnum">
             <span aria-hidden>✓ </span>
             {pkr(total)} quote sent to {request.client}.
+            {note && <span className="block text-sm font-normal">{note}</span>}
           </p>
           <Link href="/partner/requests" className="inline-flex min-h-11 items-center font-bold underline-offset-4 hover:underline">
             Back to requests
@@ -62,8 +67,17 @@ export function QuoteBuilder({ request, revisions }: { request: PartnerRequest; 
             className="flex flex-1 flex-col"
             onSubmit={(e) => {
               e.preventDefault();
-              setSent(true);
-              window.scrollTo({ top: 0 });
+              setError(null);
+              startSending(async () => {
+                const res = await sendQuote(request.id, { lines, inclusions, validUntil, advancePct, terms });
+                if (res.error) {
+                  setError(res.error);
+                  return;
+                }
+                setNote(res.info ?? null);
+                setSent(true);
+                window.scrollTo({ top: 0 });
+              });
             }}
           >
             <fieldset className="flex flex-col gap-3">
@@ -113,11 +127,16 @@ export function QuoteBuilder({ request, revisions }: { request: PartnerRequest; 
               <BoxInput label="Terms" value={terms} onChange={(e) => setTerms(e.target.value)} />
             </fieldset>
 
+            {error && (
+              <p role="alert" className="mt-6 border-[1.5px] border-error bg-rev-pink p-3 font-bold text-error">
+                {error}
+              </p>
+            )}
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-end lg:mt-auto lg:pt-12">
               <ButtonLink href={`/partner/requests/${request.id}/revisions`} variant="secondary" className="lg:hidden">
                 View revision history
               </ButtonLink>
-              <Button type="submit" disabled={total === 0} className="tnum sm:min-w-60">
+              <Button type="submit" disabled={total === 0 || sending} loading={sending} loadingLabel="Sending…" className="tnum sm:min-w-60">
                 Send {pkr(total)} quote
               </Button>
             </div>

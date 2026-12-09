@@ -3,22 +3,27 @@ import { notFound } from "next/navigation";
 import { PageHeader, StateStrip } from "@/components/ui";
 import { ScreenLabel } from "@/components/host-quotes/bits";
 import { ReviewForm } from "@/components/host-quotes/review-form";
-import { bookingById } from "@/lib/mock-host-bookings";
+import { DataSourceBadge } from "@/components/ui/data-source";
+import { submitReview } from "@/app/actions/host";
+import { bookingRef, loadBooking } from "@/lib/api/host";
 
 export const metadata: Metadata = { title: "Complete and review · MEHFLIX" };
 
 export default async function ReviewBookingPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const b = bookingById(id);
+  const loaded = await loadBooking(id);
+  const b = loaded.data;
   if (!b) notFound();
+  const ref = bookingRef(b.id);
 
   return (
     <>
+      <DataSourceBadge loaded={loaded} />
       <ScreenLabel>02 / Completion and review</ScreenLabel>
       <PageHeader
         crumbs={[
           { label: "Bookings", href: "/host/bookings" },
-          { label: `#${b.id}`, href: `/host/bookings/${b.id}` },
+          { label: `#${ref}`, href: `/host/bookings/${b.id}` },
           { label: "Review" },
         ]}
         title={
@@ -31,13 +36,19 @@ export default async function ReviewBookingPage({ params }: { params: Promise<{ 
           <>
             <span className="md:hidden">Your feedback helps other hosts decide.</span>
             <span className="hidden md:inline">
-              Booking #{b.id} · {b.vendor}
+              Booking #{ref} · {b.vendor}
             </span>
           </>
         }
       />
       <div className="max-w-191.25">
-        <ReviewForm bookingId={b.id} vendor={b.vendor} vendorSlug={b.vendorSlug} />
+        <ReviewForm
+          bookingId={b.id}
+          vendor={b.vendor}
+          vendorSlug={b.vendorSlug}
+          completed={b.stage === "completed"}
+          action={b.live ? submitReview.bind(null, b.id) : undefined}
+        />
       </div>
       <StateStrip empty="Nothing to review yet" error="Couldn’t load this booking" />
     </>

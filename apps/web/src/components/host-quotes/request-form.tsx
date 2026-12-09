@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { startTransition, useActionState, useState } from "react";
+import { requestQuotes } from "@/app/actions/host";
 import { Button } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { StickyActions } from "./bits";
@@ -17,18 +18,27 @@ export function RequestForm({
   initialSelected,
   sessions,
   city,
+  live = false,
+  eventName = "",
 }: {
   vendors: VendorOption[];
   initialSelected: string[];
   sessions: SessionNeed[];
   city: string;
+  /** API mode: `slug` is the vendor id, session `id` is the event session id; submit posts quote requests. */
+  live?: boolean;
+  eventName?: string;
 }) {
   const router = useRouter();
   const [selected, setSelected] = useState<string[]>(initialSelected);
   const [needs, setNeeds] = useState(() => Object.fromEntries(sessions.map((s) => [s.id, s.text])));
   const [files, setFiles] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
+  const [sendingDemo, setSending] = useState(false);
+  const [state, sendRequest, sendingLive] = useActionState(requestQuotes, {});
+  const [idempotencyKey] = useState(() => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now())));
+  const sending = sendingDemo || sendingLive;
+  const shownError = error ?? state.error ?? null;
 
   const filled = sessions.filter((s) => needs[s.id]?.trim()).length;
 
@@ -48,8 +58,17 @@ export function RequestForm({
       setError("Add what you need for at least one session.");
       return;
     }
+    if (live) {
+      const fd = new FormData();
+      for (const id of selected) fd.append("vendorIds", id);
+      fd.set("eventName", eventName);
+      fd.set("idempotencyKey", idempotencyKey);
+      fd.set("needs", JSON.stringify(sessions.map((s) => ({ sessionId: s.id, activity: s.activity, text: needs[s.id] ?? "" }))));
+      startTransition(() => sendRequest(fd));
+      return;
+    }
     setSending(true);
-    router.push(`/host/quotes/request/sent?n=${selected.length}`);
+    router.push(`/host/quotes/request/sent?n=${selected.length}&s=${filled}`);
   }
 
   const summary = (
@@ -61,7 +80,7 @@ export function RequestForm({
   return (
     <form onSubmit={submit} noValidate className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_368px]">
       <div className="flex flex-col gap-5 md:border md:border-line md:bg-white md:p-5">
-        <fieldset className={cn(boxCls, error && selected.length === 0 && "border-error")} aria-describedby={error ? "request-error" : undefined}>
+        <fieldset className={cn(boxCls, shownError && selected.length === 0 && "border-error")} aria-describedby={shownError ? "request-error" : undefined}>
           <legend className="float-left w-full text-xs font-bold text-muted">Vendors</legend>
           <ul className="clear-both mt-1 flex flex-col gap-2 md:flex-row md:flex-wrap md:gap-x-6">
             {vendors.map((v) => {
@@ -132,9 +151,9 @@ export function RequestForm({
           )}
         </div>
 
-        {error && (
+        {shownError && (
           <p id="request-error" role="alert" className="text-sm font-bold text-error">
-            {error}
+            {shownError}
           </p>
         )}
 

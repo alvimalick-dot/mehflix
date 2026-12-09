@@ -3,18 +3,39 @@ import Link from "next/link";
 import { Display, PageHeader, StateStrip } from "@/components/ui";
 import { BackLink } from "@/components/host-quotes/bits";
 import { Composer } from "@/components/host-quotes/composer";
+import { DataSourceBadge } from "@/components/ui/data-source";
+import { sendMessage } from "@/app/actions/host";
+import { getInbox, type Inbox } from "@/lib/api/host";
+import { load } from "@/lib/api/load";
 import { cn } from "@/lib/cn";
-import { threads } from "@/lib/mock-host-bookings";
+import { threads as demoThreads } from "@/lib/mock-host-bookings";
 
 export const metadata: Metadata = { title: "Inbox · MEHFLIX" };
 
 export default async function InboxPage({ searchParams }: { searchParams: Promise<{ thread?: string }> }) {
   const { thread: threadId } = await searchParams;
-  const selected = threads.find((t) => t.id === threadId);
-  const active = selected ?? threads[0]!;
+  const loaded = await load<Inbox>(
+    () => getInbox(threadId),
+    () => ({ threads: demoThreads, activeId: (demoThreads.find((t) => t.id === threadId) ?? demoThreads[0]!).id, live: false }),
+    { needsAuth: true },
+  );
+  const { threads, live } = loaded.data;
+  const selected = threadId ? threads.find((t) => t.id === loaded.data.activeId) : undefined;
+  const active = threads.find((t) => t.id === loaded.data.activeId) ?? threads[0];
+
+  if (!active) {
+    return (
+      <>
+        <DataSourceBadge loaded={loaded} />
+        <PageHeader crumbs={[{ label: "Overview", href: "/host" }, { label: "Inbox" }]} title="Inbox" subtitle="Messages and booking updates" />
+        <p className="border-[1.5px] border-ink bg-white p-5">No messages yet. Conversations with vendors show up here.</p>
+      </>
+    );
+  }
 
   return (
     <>
+      <DataSourceBadge loaded={loaded} />
       <div className={cn(selected && "max-lg:hidden")}>
         <PageHeader crumbs={[{ label: "Overview", href: "/host" }, { label: "Inbox" }]} title="Inbox" subtitle="Messages and booking updates" />
       </div>
@@ -79,7 +100,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
             ))}
           </ol>
           <div className="mt-3">
-            <Composer to={active.from} />
+            <Composer key={active.id} to={active.from} action={live ? sendMessage.bind(null, active.id) : undefined} />
           </div>
         </section>
       </div>

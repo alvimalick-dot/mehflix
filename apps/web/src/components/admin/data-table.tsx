@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import { Display } from "@/components/ui";
 import { cn } from "@/lib/cn";
+import { ConfirmDialog } from "./confirm-dialog";
 import { ActionNotice, dangerButton, outlineButton } from "./fields";
 
 export type TableRow = {
@@ -21,6 +23,21 @@ export type BulkAction = {
   /** Past-tense verb for the confirmation line, e.g. "Suspended". */
   done: string;
   tone?: "outline" | "primary" | "danger";
+  /** Server action run on the selected row ids (live data). Without it the action is simulated (demo data). */
+  run?: (ids: string[]) => Promise<{ error?: string; info?: string }>;
+  /** Ask before running (consequential actions). */
+  confirm?: { title: string; body?: string; confirmLabel: string; tone?: "primary" | "danger" };
+  /** The API has no endpoint for this yet: explain instead of pretending it worked. */
+  unavailable?: string;
+};
+
+export type Pagination = {
+  page: number;
+  pageCount: number;
+  /** Path the pager links to; `page` (and `extra` params) are added as the query string. */
+  basePath: string;
+  pageSize: number;
+  extra?: Record<string, string | undefined>;
 };
 
 /* ------------------------------------------------------------------ */
@@ -118,6 +135,7 @@ export function DataTable({
   noun = "records",
   bulkActions = [],
   footerActions = false,
+  pagination,
   className,
 }: {
   title: string;
@@ -129,12 +147,16 @@ export function DataTable({
   bulkActions?: BulkAction[];
   /** Repeat the bulk actions as buttons under the table (People, Reviews boards). */
   footerActions?: boolean;
+  /** Real server-side paging (live data). Without it the pager is the static design. */
+  pagination?: Pagination;
   className?: string;
 }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState<string>("All");
   const [sort, setSort] = useState<string>(SORTS[0]!);
   const [notice, setNotice] = useState<{ text: string; tone: "success" | "error" } | null>(null);
+  const [confirming, setConfirming] = useState<BulkAction | null>(null);
+  const [pending, startTransition] = useTransition();
   const headingId = useId();
 
   const filters = useMemo(
@@ -173,12 +195,52 @@ export function DataTable({
       setNotice({ text: `Select at least one row to ${label.toLowerCase()}.`, tone: "error" });
       return;
     }
-    const names = rows.filter((r) => selected.has(r.id)).map((r) => r.label);
-    setNotice({ text: `${action.done}: ${names.join(", ")}. Recorded in the audit log.`, tone: "success" });
-    setSelected(new Set());
+    if (action.unavailable) {
+      setNotice({ text: action.unavailable, tone: "error" });
+      return;
+    }
+    if (action.confirm) {
+      setConfirming(action);
+      return;
+    }
+    execute(action);
   }
 
-  const from = visible.length ? 1 : 0;
+  function execute(action: BulkAction) {
+    const chosen = rows.filter((r) => selected.has(r.id));
+    const names = chosen.map((r) => r.label);
+    if (!action.run) {
+      setNotice({ text: `${action.done}: ${names.join(", ")}. Recorded in the audit log.`, tone: "success" });
+      setSelected(new Set());
+      return;
+    }
+    const run = action.run;
+    startTransition(async () => {
+      try {
+        const res = await run(chosen.map((r) => r.id));
+        if (res.error) setNotice({ text: res.error, tone: "error" });
+        else {
+          setNotice({ text: res.info ?? `${action.done}: ${names.join(", ")}. Recorded in the audit log.`, tone: "success" });
+          setSelected(new Set());
+        }
+      } catch {
+        setNotice({ text: "Something went wrong. Try again.", tone: "error" });
+      }
+    });
+  }
+
+  function pageHref(p: number) {
+    if (!pagination) return "#";
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(pagination.extra ?? {})) if (v) q.set(k, v);
+    if (p > 1) q.set("page", String(p));
+    const qs = q.toString();
+    return qs ? `${pagination.basePath}?${qs}` : pagination.basePath;
+  }
+  const selectedNames = rows.filter((r) => selected.has(r.id)).map((r) => r.label);
+
+  const offset = pagination ? (pagination.page - 1) * pagination.pageSize : 0;
+  const from = visible.length ? offset + 1 : 0;
 
   return (
     <div className={className}>
@@ -196,7 +258,7 @@ export function DataTable({
             />
             <MenuButton label="Sort" items={SORTS} value={sort === SORTS[0] ? undefined : sort} onSelect={setSort} />
             {bulkActions.length > 0 && (
-              <MenuButton label="Bulk actions" items={bulkActions.map((a) => a.label)} onSelect={runBulk} />
+              <MenuButton label="Bulk actions" items={bulkActions.map((a) => a.label)} onSelect={runBulk} disabled={pending} />
             )}
           </div>
         </div>
@@ -262,9 +324,12 @@ export function DataTable({
 
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 pb-8 pt-2">
           <p className="text-sm text-muted tnum" aria-live="polite">
-            Showing {from}–{visible.length} of {filter === "All" ? total : visible.length}
+            Showing {from}–{offset + visible.length} of {filter === "All" ? total : visible.length}
             {selected.size > 0 && <span className="font-bold text-ink"> · {selected.size} selected</span>}
           </p>
+          {pagination ? (
+            <Pager pagination={pagination} title={title} hrefFor={pageHref} />
+          ) : (
           <nav aria-label={`${title} pages`}>
             <ul className="flex items-center border border-line px-3">
               <li>
@@ -291,6 +356,7 @@ export function DataTable({
               </li>
             </ul>
           </nav>
+          )}
         </div>
       </section>
 
@@ -306,6 +372,7 @@ export function DataTable({
             <button
               key={a.label}
               type="button"
+              disabled={pending}
               onClick={() => runBulk(a.label)}
               className={cn(
                 a.tone === "primary"
@@ -321,6 +388,74 @@ export function DataTable({
           ))}
         </div>
       )}
+
+      {confirming?.confirm && (
+        <ConfirmDialog
+          open
+          title={confirming.confirm.title}
+          body={confirming.confirm.body}
+          confirmLabel={confirming.confirm.confirmLabel}
+          tone={confirming.confirm.tone}
+          onClose={() => setConfirming(null)}
+          onConfirm={() => {
+            const a = confirming;
+            setConfirming(null);
+            execute(a);
+          }}
+        >
+          <p className="text-sm">
+            <span className="font-bold">Selected:</span> {selectedNames.join(", ")}
+          </p>
+        </ConfirmDialog>
+      )}
     </div>
+  );
+}
+
+function Pager({ pagination, title, hrefFor }: { pagination: Pagination; title: string; hrefFor: (p: number) => string }) {
+  const { page, pageCount } = pagination;
+  const last = Math.max(1, pageCount);
+  const start = Math.max(1, Math.min(page - 1, last - 2));
+  const pages = Array.from({ length: Math.min(3, last) }, (_, i) => start + i);
+  const arrow = "inline-flex min-h-11 min-w-9 items-center justify-center font-bold";
+  return (
+    <nav aria-label={`${title} pages`}>
+      <ul className="flex items-center border border-line px-3">
+        <li>
+          {page > 1 ? (
+            <Link href={hrefFor(page - 1)} aria-label="Previous page" className={arrow}>
+              ‹
+            </Link>
+          ) : (
+            <span aria-disabled="true" aria-label="Previous page" className={cn(arrow, "text-muted")}>
+              ‹
+            </span>
+          )}
+        </li>
+        {pages.map((p) => (
+          <li key={p}>
+            <Link
+              href={hrefFor(p)}
+              aria-current={p === page ? "page" : undefined}
+              aria-label={`Page ${p}`}
+              className={cn("inline-flex min-h-11 min-w-9 items-center justify-center text-sm font-bold tnum", p === page && "underline underline-offset-4")}
+            >
+              {p}
+            </Link>
+          </li>
+        ))}
+        <li>
+          {page < last ? (
+            <Link href={hrefFor(page + 1)} aria-label="Next page" className={arrow}>
+              ›
+            </Link>
+          ) : (
+            <span aria-disabled="true" aria-label="Next page" className={cn(arrow, "text-muted")}>
+              ›
+            </span>
+          )}
+        </li>
+      </ul>
+    </nav>
   );
 }

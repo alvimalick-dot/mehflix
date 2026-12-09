@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { PageHeader, StateStrip, Tabs } from "@/components/ui";
+import { PageHeader, StateStrip, Tabs, buttonClass } from "@/components/ui";
+import { DataSourceBadge } from "@/components/ui/data-source";
+import { markAllNotificationsRead, markNotificationRead } from "@/app/actions/host";
+import { ActionButton } from "@/components/host-quotes/action-button";
+import { getNotifications } from "@/lib/api/host";
+import { load } from "@/lib/api/load";
 import { cn } from "@/lib/cn";
-import { notices, type Notice } from "@/lib/mock-host-bookings";
+import { notices as demoNotices, type Notice } from "@/lib/mock-host-bookings";
 
 export const metadata: Metadata = { title: "Notifications · MEHFLIX" };
 
@@ -11,10 +16,15 @@ const kind: Record<Notice["kind"], { label: string; cls: string }> = {
   booking: { label: "Booking", cls: "bg-paper" },
   payment: { label: "Payment", cls: "bg-ink text-white" },
   team: { label: "Team", cls: "bg-rev-yellow" },
+  message: { label: "Message", cls: "border border-ink bg-white" },
+  event: { label: "Event", cls: "bg-rev-pink" },
 };
 
 export default async function NotificationsPage({ searchParams }: { searchParams: Promise<{ filter?: string }> }) {
   const { filter } = await searchParams;
+  const loaded = await load<Notice[]>(getNotifications, demoNotices, { needsAuth: true });
+  const notices = loaded.data;
+  const live = loaded.source === "api";
   const filters = [
     { key: "all", label: "All" },
     { key: "unread", label: "Unread" },
@@ -32,10 +42,18 @@ export default async function NotificationsPage({ searchParams }: { searchParams
 
   return (
     <>
+      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Overview", href: "/host" }, { label: "Notifications" }]}
         title="Notifications"
         subtitle={`${unread} unread · quote and booking updates`}
+        actions={
+          live && unread > 0 ? (
+            <ActionButton action={markAllNotificationsRead} className={buttonClass("secondary")} pendingLabel="Marking…">
+              Mark all read
+            </ActionButton>
+          ) : undefined
+        }
       />
       <Tabs
         className="mb-6"
@@ -47,11 +65,11 @@ export default async function NotificationsPage({ searchParams }: { searchParams
       ) : (
         <ul className="flex flex-col gap-3">
           {shown.map((n) => (
-            <li key={n.id}>
+            <li key={n.id} className={cn(live && n.unread && "flex flex-wrap items-stretch gap-2")}>
               <Link
                 href={n.href}
                 className={cn(
-                  "group flex flex-wrap items-center gap-x-4 gap-y-2 border bg-white px-4 py-3",
+                  "group flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 border bg-white px-4 py-3",
                   n.unread ? "border-[1.5px] border-ink" : "border-line hover:border-ink",
                 )}
               >
@@ -69,6 +87,16 @@ export default async function NotificationsPage({ searchParams }: { searchParams
                   </span>
                 )}
               </Link>
+              {live && n.unread && (
+                <ActionButton
+                  action={markNotificationRead.bind(null, n.id)}
+                  className={buttonClass("secondary", "sm", "self-stretch")}
+                  pendingLabel="…"
+                  aria-label={`Mark “${n.title}” as read`}
+                >
+                  Mark read
+                </ActionButton>
+              )}
             </li>
           ))}
         </ul>

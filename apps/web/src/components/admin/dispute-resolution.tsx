@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { startTransition, useActionState, useState } from "react";
+import { updateDispute, type DisputeInput } from "@/app/actions/admin";
 import { Button, Display, KeyValue } from "@/components/ui";
 import { pkr } from "@/lib/cn";
 import { ConfirmDialog } from "./confirm-dialog";
@@ -12,19 +13,41 @@ export function DisputeResolution({
   resolved,
   outcomes,
   rules,
+  disputeId,
+  refund,
+  closedNote,
 }: {
   caseId: string;
-  advance: number;
+  /** Protected advance in whole rupees; null when the API doesn't expose it. */
+  advance: number | null;
   resolved?: boolean;
   outcomes: string[];
   rules: [string, string][];
+  /** Live dispute (API id): actions go to the API. Without it the screen is simulated (demo data). */
+  disputeId?: string;
+  /** Payment the refund goes to (live only); null when the API doesn't give admins the booking's payments. */
+  refund?: { paymentId: string; refundableMinor: number; advance: number } | null;
+  /** Message shown for a closed case (e.g. the recorded resolution). */
+  closedNote?: string;
 }) {
+  const live = !!disputeId;
   const [outcome, setOutcome] = useState("");
   const [note, setNote] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(resolved ? "This case is resolved." : null);
+  const [localError, setError] = useState<string | null>(null);
+  const [localNotice, setNotice] = useState<string | null>(resolved ? (closedNote ?? "This case is resolved.") : null);
   const [confirm, setConfirm] = useState<"refund" | "resolve" | null>(null);
-  const [closed, setClosed] = useState(!!resolved);
+  const [localClosed, setClosed] = useState(!!resolved);
+
+  const [state, dispatch, pending] = useActionState(updateDispute, {});
+  function send(input: DisputeInput) {
+    setError(null);
+    setNotice(null);
+    startTransition(() => dispatch(input));
+  }
+  const error = localError ?? (live ? (state.error ?? null) : null);
+  const notice = live ? (state.info ?? localNotice) : localNotice;
+  const closed = localClosed || (live && !!state.done);
+  const refundAmount = live ? (refund?.advance ?? null) : advance;
 
   function resolve() {
     if (!outcome) {
@@ -86,17 +109,38 @@ export function DisputeResolution({
           <button
             type="button"
             className={outlineButton}
+            disabled={pending}
             onClick={() => {
+              if (live) return send({ kind: "evidence", disputeId: disputeId! });
               setError(null);
               setNotice(`Evidence requested from both parties for #${caseId}. Status: Awaiting evidence.`);
             }}
           >
             Request evidence
           </button>
-          <button type="button" className={outlineButton} onClick={() => setConfirm("refund")}>
+          <button
+            type="button"
+            className={outlineButton}
+            disabled={pending}
+            onClick={() => {
+              if (live && (!refund || refund.refundableMinor <= 0)) {
+                setNotice(null);
+                setError(
+                  refund
+                    ? "This payment has already been fully refunded."
+                    : "Refunds need the booking’s payment record, which the admin API doesn’t return yet. Resolve the case and refund from the payments console.",
+                );
+                return;
+              }
+              setError(null);
+              setConfirm("refund");
+            }}
+          >
             Approve refund
           </button>
-          <Button onClick={resolve}>Resolve dispute</Button>
+          <Button onClick={resolve} disabled={pending}>
+            {pending ? "Saving…" : "Resolve dispute"}
+          </Button>
         </div>
       )}
 
@@ -107,17 +151,20 @@ export function DisputeResolution({
 
       <ConfirmDialog
         open={confirm === "refund"}
-        title={`Refund ${pkr(advance)}?`}
+        title={refundAmount === null ? "Refund the protected advance?" : `Refund ${pkr(refundAmount)}?`}
         body="The protected advance returns to the customer's original payment method within 5–7 working days. The vendor is notified."
         confirmLabel="Confirm refund"
         onClose={() => setConfirm(null)}
         onConfirm={() => {
           setConfirm(null);
+          if (live && refund) {
+            return send({ kind: "refund", disputeId: disputeId!, paymentId: refund.paymentId, amountMinor: refund.refundableMinor, note });
+          }
           setClosed(true);
-          setNotice(`Refund of ${pkr(advance)} approved for #${caseId}. Case resolved and logged.`);
+          setNotice(`Refund of ${refundAmount === null ? "the advance" : pkr(refundAmount)} approved for #${caseId}. Case resolved and logged.`);
         }}
       >
-        <BoxStatic label="Protected advance">{pkr(advance)}</BoxStatic>
+        <BoxStatic label="Protected advance">{refundAmount === null ? "Not available" : pkr(refundAmount)}</BoxStatic>
       </ConfirmDialog>
 
       <ConfirmDialog
@@ -128,6 +175,7 @@ export function DisputeResolution({
         onClose={() => setConfirm(null)}
         onConfirm={() => {
           setConfirm(null);
+          if (live) return send({ kind: "resolve", disputeId: disputeId!, outcome, note });
           setClosed(true);
           setNotice(`Resolved #${caseId}: ${outcome}.`);
         }}

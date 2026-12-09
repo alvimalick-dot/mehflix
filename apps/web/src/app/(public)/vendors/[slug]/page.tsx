@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { Breadcrumb, ButtonLink, Display, Dot, StateStrip, TrustBand, buttonClass } from "@/components/ui";
 import { Gallery } from "@/components/public/gallery";
 import { DataSourceBadge } from "@/components/ui/data-source";
-import { ApiError } from "@/lib/api/client";
 import { load } from "@/lib/api/load";
 import { getVendor, type VendorDetail } from "@/lib/api/marketplace";
 import { cn, pkr } from "@/lib/cn";
@@ -13,14 +12,7 @@ import { findVendor, vendorDetail } from "@/lib/mock-public";
 /** Live vendor from the API; demo vendor if the API is offline; null if the API says it doesn't exist. */
 async function loadVendor(slug: string) {
   return load(
-    async () => {
-      try {
-        return await getVendor(slug);
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 404) return null;
-        throw err;
-      }
-    },
+    () => getVendor(slug),
     () => {
       const v = findVendor(slug);
       return v ? { vendor: { ...v, id: v.slug, images: [v.image] }, detail: vendorDetail(v) as VendorDetail } : null;

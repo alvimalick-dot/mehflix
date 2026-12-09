@@ -2,25 +2,37 @@ import type { Metadata } from "next";
 import { PageHeader, StateStrip } from "@/components/ui";
 import { ScreenLabel } from "@/components/host-quotes/bits";
 import { CompareActions, CompareStack } from "@/components/host-quotes/compare-card";
-import { hostQuotes, latestRevision, quoteRequests, requestById } from "@/lib/mock-host-bookings";
+import { DataSourceBadge } from "@/components/ui/data-source";
+import { getQuoteBundle } from "@/lib/api/host";
+import { load } from "@/lib/api/load";
+import { hostQuotes, latestRevision, quoteRequests, type HostQuote, type QuoteRequest } from "@/lib/mock-host-bookings";
 
 export const metadata: Metadata = { title: "Compare quotes · MEHFLIX" };
 
 export default async function ComparePage({ searchParams }: { searchParams: Promise<{ request?: string }> }) {
   const { request: requestId } = await searchParams;
-  const request = (requestId && requestById(requestId)) || quoteRequests[0]!;
-  const list = request.quoteIds.map((id) => hostQuotes.find((q) => q.id === id)!).filter(Boolean);
+  const loaded = await load<{ requests: QuoteRequest[]; quotes: HostQuote[] }>(
+    getQuoteBundle,
+    () => ({ requests: quoteRequests, quotes: hostQuotes }),
+    { needsAuth: true },
+  );
+  const live = loaded.source === "api";
+  const { requests, quotes } = loaded.data;
+  const request = (requestId && requests.find((r) => r.id === requestId)) || requests.find((r) => r.quoteIds.length) || requests[0];
+  const list = (request?.quoteIds ?? []).map((id) => quotes.find((q) => q.id === id)!).filter(Boolean);
   const cheapest = list.length ? Math.min(...list.map((q) => latestRevision(q).price)) : 0;
 
   return (
     <>
+      <DataSourceBadge loaded={loaded} />
       <ScreenLabel>03 / Compare quotes</ScreenLabel>
       <PageHeader
         crumbs={[{ label: "Quotes", href: "/host/quotes" }, { label: "Compare quotes" }]}
         title="Compare quotes"
         subtitle={
           <>
-            {request.event} · {request.category} · {list.length} {list.length === 1 ? "response" : "responses"}
+            {request ? `${request.event} · ${request.category} · ` : ""}
+            {list.length} {list.length === 1 ? "response" : "responses"}
           </>
         }
       />
@@ -46,7 +58,7 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
                 {q.vendor} <span aria-hidden>/</span> <span className="tnum">{i + 1} of {list.length}</span>
                 {i < list.length - 1 && <> · Swipe for next vendor</>}
               </p>
-              <CompareStack quote={q} />
+              <CompareStack quote={q} live={live} />
               <CompareActions quote={q} />
               {latestRevision(q).price === cheapest && list.length > 1 && (
                 <p className="mt-3 text-sm font-bold lg:pl-4">Lowest latest quote</p>

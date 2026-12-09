@@ -3,10 +3,15 @@
 import { useState } from "react";
 import { Button, Display } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { plans } from "@/lib/mock-partner";
+import type { plans as demoPlans } from "@/lib/mock-partner";
 
-/** Plan cards. Choosing a paid option shows a confirmation step before checkout. */
-export function PlanCards() {
+type Plan = (typeof demoPlans)[number];
+
+/**
+ * Plan cards. Choosing a paid option shows a confirmation step before checkout.
+ * The API has no subscription purchase endpoint yet, so "Continue to payment" only closes the step.
+ */
+export function PlanCards({ plans }: { plans: Plan[] }) {
   const [chosen, setChosen] = useState<string | null>(null);
   const plan = plans.find((p) => p.id === chosen);
   return (

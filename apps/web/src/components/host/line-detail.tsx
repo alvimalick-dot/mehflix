@@ -18,12 +18,14 @@ export function LineDetail({
   const label = line.statusLabel ?? statusText[line.status];
   const primary =
     line.status === "quotes"
-      ? { label: "Compare quotes", href: "/host/quotes/compare" }
+      ? { label: "Compare quotes", href: line.href ?? "/host/quotes/compare" }
       : line.status === "add"
         ? { label: "Find vendors", href: "/search" }
         : line.status === "booked" || line.status === "paid"
-          ? { label: "View booking", href: "/host/bookings/MF-204" }
-          : null;
+          ? { label: "View booking", href: line.href ?? "/host/bookings/MF-204" }
+          : line.href
+            ? { label: "View booking", href: line.href }
+            : null;
 
   return (
     <article

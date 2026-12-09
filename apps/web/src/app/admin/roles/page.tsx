@@ -1,4 +1,5 @@
 import { ButtonLink, Display, PageHeader, StateStrip } from "@/components/ui";
+import { DataSourceBadge } from "@/components/ui/data-source";
 import { BoxStatic } from "@/components/admin/fields";
 import { adminRoles } from "@/lib/mock-admin";
 
@@ -7,6 +8,8 @@ export const metadata = { title: "Admin roles and access · MEHFLIX admin" };
 export default function AdminRolesPage() {
   return (
     <div>
+      {/* The API has no endpoint for admin roles or role assignment yet. */}
+      <DataSourceBadge loaded={{ source: "demo", reason: "No admin roles endpoint in the API yet" }} />
       <PageHeader
         crumbs={[{ label: "Admin roles", href: "/admin/roles" }, { label: "Operations" }]}
         title="Admin roles and access"

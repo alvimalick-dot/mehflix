@@ -1,42 +1,78 @@
 import Link from "next/link";
-import { PageHeader, StateStrip } from "@/components/ui";
+import { Button, PageHeader, StateStrip } from "@/components/ui";
+import { DataSourceBadge } from "@/components/ui/data-source";
+import { markAllNotificationsRead, openNotification } from "@/app/actions/partner";
+import { load } from "@/lib/api/load";
+import { demoNotifications, getNotifications, type PartnerNotification } from "@/lib/api/partner";
 import { cn } from "@/lib/cn";
-import { partnerNotifications } from "@/lib/mock-partner";
 
 export const metadata = { title: "Notifications · Partner workspace · MEHFLIX" };
 
-export default function NotificationsPage() {
-  const unread = partnerNotifications.filter((n) => n.unread).length;
+function Body({ n }: { n: PartnerNotification }) {
   return (
     <>
+      <span className="w-20 shrink-0 text-sm font-bold text-muted tnum">{n.time}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2 font-bold">
+          {n.unread && <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full bg-ink" />}
+          {n.title}
+          {n.unread && <span className="sr-only">(unread)</span>}
+        </span>
+        {n.body && <span className="mt-0.5 block text-sm text-muted tnum">{n.body}</span>}
+      </span>
+    </>
+  );
+}
+
+export default async function NotificationsPage() {
+  const loaded = await load(getNotifications, demoNotifications, { needsAuth: true });
+  const live = loaded.source === "api";
+  const items = loaded.data;
+  const unread = items.filter((n) => n.unread).length;
+  const row = (n: PartnerNotification) =>
+    cn("flex w-full gap-4 bg-white px-4 py-3 text-left hover:border-ink", n.unread ? "border-[1.5px] border-ink" : "border border-line");
+
+  return (
+    <>
+      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Notifications" }, { label: "Partner" }]}
         title="Notifications"
         subtitle={`${unread} unread · Requests, payments and verification`}
+        actions={
+          live && unread > 0 ? (
+            <form action={markAllNotificationsRead}>
+              <Button type="submit" variant="secondary" className="w-full sm:w-52">
+                Mark all as read
+              </Button>
+            </form>
+          ) : undefined
+        }
       />
-      <ul className="flex max-w-3xl flex-col gap-3">
-        {partnerNotifications.map((n) => (
-          <li key={n.id}>
-            <Link
-              href={n.href}
-              className={cn(
-                "flex gap-4 bg-white px-4 py-3 hover:border-ink",
-                n.unread ? "border-[1.5px] border-ink" : "border border-line",
+      {items.length === 0 ? (
+        <p className="max-w-3xl border border-line bg-white p-4 text-muted">No notifications yet.</p>
+      ) : (
+        <ul className="flex max-w-3xl flex-col gap-3">
+          {items.map((n) => (
+            <li key={n.id}>
+              {live && n.unread ? (
+                // Opening an unread notification marks it read, then follows its link.
+                <form action={openNotification}>
+                  <input type="hidden" name="id" value={n.id} />
+                  <input type="hidden" name="href" value={n.href} />
+                  <button type="submit" className={row(n)}>
+                    <Body n={n} />
+                  </button>
+                </form>
+              ) : (
+                <Link href={n.href} className={row(n)}>
+                  <Body n={n} />
+                </Link>
               )}
-            >
-              <span className="w-20 shrink-0 text-sm font-bold text-muted tnum">{n.time}</span>
-              <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-2 font-bold">
-                  {n.unread && <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full bg-ink" />}
-                  {n.title}
-                  {n.unread && <span className="sr-only">(unread)</span>}
-                </span>
-                <span className="mt-0.5 block text-sm text-muted tnum">{n.body}</span>
-              </span>
-            </Link>
-          </li>
-        ))}
-      </ul>
+            </li>
+          ))}
+        </ul>
+      )}
       <StateStrip empty="No notifications yet" error="Couldn’t load notifications" />
     </>
   );

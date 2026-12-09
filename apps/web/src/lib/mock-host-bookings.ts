@@ -296,6 +296,10 @@ export type Booking = {
   total: number;
   advance: number;
   stage: BookingStage;
+  /** API status label when it differs from the stage (e.g. "Cancelled"). */
+  statusLabel?: string;
+  /** Cancelled, declined or expired: no further steps. */
+  closed?: boolean;
 };
 
 export const bookings: Booking[] = [
@@ -405,7 +409,7 @@ export const threads: Thread[] = [
 
 export type Notice = {
   id: string;
-  kind: "quote" | "booking" | "payment" | "team";
+  kind: "quote" | "booking" | "payment" | "team" | "message" | "event";
   title: string;
   body: string;
   when: string;

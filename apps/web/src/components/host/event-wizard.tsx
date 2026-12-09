@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useId, useMemo, useRef, useState } from "react";
+import { createEventFromWizard } from "@/app/actions/host";
 import { Breadcrumb, Button, Display, buttonClass } from "@/components/ui";
+import { daysBetween, parseDateRange } from "@/lib/api/host-format";
 import { cn, pkr } from "@/lib/cn";
 import { cities, wizardTypes } from "@/lib/mock-host";
 
@@ -65,11 +67,18 @@ export function EventWizard({ initialStep = 0 }: { initialStep?: number }) {
   const [budgetMax, setBudgetMax] = useState(750000);
   const [vendorNotes, setVendorNotes] = useState("Hybrid keynote with a two-camera setup.");
   const [access, setAccess] = useState("Step-free guest access needed.");
-  const [submitting, setSubmitting] = useState(false);
+  const [state, submitPlan, submitting] = useActionState(createEventFromWizard, {});
   const headingRef = useRef<HTMLHeadingElement>(null);
   const firstRender = useRef(true);
 
   const budgetMin = Math.round((budgetMax * (2 / 3)) / 50000) * 50000;
+
+  // Session day options follow the date range typed in step 3 (falls back to the original two days).
+  const dayOptions = useMemo(() => {
+    const r = parseDateRange(dates);
+    return r && r.end >= r.start ? daysBetween(r.start, r.end) : [];
+  }, [dates]);
+  const daySelectOptions = dayOptions.length ? dayOptions.map((d) => d.label) : ["18 February", "19 February"];
 
   // Keep ?step=N in the URL so every step is linkable; move focus to the new heading.
   useEffect(() => {
@@ -93,8 +102,27 @@ export function EventWizard({ initialStep = 0 }: { initialStep?: number }) {
       setStep(step + 1);
       return;
     }
-    setSubmitting(true);
-    router.push("/host/events/brand-futures-2027");
+    const fd = new FormData();
+    fd.set(
+      "plan",
+      JSON.stringify({
+        type,
+        name,
+        city,
+        dates,
+        sessions: sessions.map((x) => ({
+          name: x.name,
+          day: dayOptions.find((d) => d.label === x.day)?.iso ?? x.day,
+          time: x.time,
+        })),
+        guests,
+        budgetMin,
+        budgetMax,
+        vendorNotes,
+        access,
+      }),
+    );
+    startTransition(() => submitPlan(fd));
   }
 
   function back() {
@@ -103,7 +131,7 @@ export function EventWizard({ initialStep = 0 }: { initialStep?: number }) {
   }
 
   function addSession() {
-    setSessions((prev) => [...prev, { id: Date.now(), name: "", day: "18 February", time: "" }]);
+    setSessions((prev) => [...prev, { id: Date.now(), name: "", day: daySelectOptions[0]!, time: "" }]);
   }
 
   function updateSession(id: number, patch: Partial<Session>) {
@@ -257,8 +285,9 @@ export function EventWizard({ initialStep = 0 }: { initialStep?: number }) {
                         value={x.day}
                         onChange={(e) => updateSession(x.id, { day: e.target.value })}
                       >
-                        <option>18 February</option>
-                        <option>19 February</option>
+                        {(daySelectOptions.includes(x.day) ? daySelectOptions : [x.day, ...daySelectOptions]).map((d) => (
+                          <option key={d}>{d}</option>
+                        ))}
                       </select>
                       <label className="sr-only" htmlFor={`${uid}-s${x.id}-time`}>
                         Session {i + 1} start time
@@ -342,6 +371,12 @@ export function EventWizard({ initialStep = 0 }: { initialStep?: number }) {
               </>
             )}
           </div>
+
+          {state.error && (
+            <p role="alert" className="mt-6 text-sm font-bold text-error">
+              {state.error}
+            </p>
+          )}
 
           {/* Desktop actions */}
           <div className="mt-auto hidden items-center justify-between gap-4 pt-10 sm:flex">

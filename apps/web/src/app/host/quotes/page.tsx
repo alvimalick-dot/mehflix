@@ -1,26 +1,40 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ButtonLink, PageHeader, StateStrip, StatusPill, Tabs } from "@/components/ui";
+import { DataSourceBadge } from "@/components/ui/data-source";
+import { getQuoteBundle, type QuoteBundle } from "@/lib/api/host";
+import { load } from "@/lib/api/load";
 import { pkr } from "@/lib/cn";
-import { hostQuotes, latestRevision, quoteRequests } from "@/lib/mock-host-bookings";
+import { hostQuotes, latestRevision, quoteRequests as demoRequests, type HostQuote, type QuoteRequest } from "@/lib/mock-host-bookings";
 
 export const metadata: Metadata = { title: "Quotes · MEHFLIX" };
 
-function lowest(ids: string[]) {
-  const prices = ids.map((id) => hostQuotes.find((q) => q.id === id)).filter((q) => !!q).map((q) => latestRevision(q).price);
+function lowestIn(quotes: HostQuote[], ids: string[]) {
+  const prices = ids.map((id) => quotes.find((q) => q.id === id)).filter((q) => !!q).map((q) => latestRevision(q).price);
   return prices.length ? Math.min(...prices) : null;
 }
 
-function actionFor(r: (typeof quoteRequests)[number]) {
+const pad = (n: number) => String(n).padStart(2, "0");
+
+function actionFor(r: QuoteRequest) {
   if (r.quoteIds.length) return { href: `/host/quotes/compare?request=${r.id}`, label: "Compare quotes" };
   if (r.status === "expired") return { href: `/host/quotes/request`, label: "Send again" };
   return { href: `/host/inbox`, label: "Message vendors" };
 }
 
-export default function QuotesPage() {
+export default async function QuotesPage() {
+  const loaded = await load<QuoteBundle | { requests: QuoteRequest[]; quotes: HostQuote[] }>(
+    getQuoteBundle,
+    () => ({ requests: demoRequests, quotes: hostQuotes }),
+    { needsAuth: true },
+  );
+  const { requests: quoteRequests, quotes } = loaded.data;
+  const lowest = (ids: string[]) => lowestIn(quotes, ids);
   const open = quoteRequests.filter((r) => r.status !== "expired");
+  const accepted = loaded.source === "api" ? quotes.filter((q) => q.status === "accepted").length : 1;
   return (
     <>
+      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Overview", href: "/host" }, { label: "Quotes" }]}
         title="Quotes"
@@ -31,14 +45,18 @@ export default function QuotesPage() {
       <Tabs
         className="mb-6"
         items={[
-          { label: `Open · 0${open.length}` },
-          { label: "Accepted · 01", href: "/host/bookings" },
-          { label: `Expired · 0${quoteRequests.length - open.length}` },
+          { label: `Open · ${pad(open.length)}` },
+          { label: `Accepted · ${pad(accepted)}`, href: "/host/bookings" },
+          { label: `Expired · ${pad(quoteRequests.length - open.length)}` },
         ]}
       />
 
+      {quoteRequests.length === 0 && (
+        <p className="border-[1.5px] border-ink bg-white p-5">No quote requests yet. Request quotes from a line on your run sheet.</p>
+      )}
+
       {/* Desktop table */}
-      <div className="hidden border-[1.5px] border-ink bg-white md:block">
+      <div className={quoteRequests.length ? "hidden border-[1.5px] border-ink bg-white md:block" : "hidden"}>
         <table className="w-full border-collapse text-left">
           <caption className="sr-only">Quote requests</caption>
           <thead>

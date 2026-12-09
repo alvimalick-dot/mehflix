@@ -3,17 +3,21 @@ import { notFound } from "next/navigation";
 import { ButtonLink, PageHeader } from "@/components/ui";
 import { BookingTicket } from "@/components/ui/production";
 import { ScreenLabel, StickyActions } from "@/components/host-quotes/bits";
-import { bookingById } from "@/lib/mock-host-bookings";
+import { DataSourceBadge } from "@/components/ui/data-source";
+import { bookingRef, loadBooking } from "@/lib/api/host";
 
 export const metadata: Metadata = { title: "Booking confirmed · MEHFLIX" };
 
 export default async function BookingConfirmedPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const b = bookingById(id);
+  const loaded = await loadBooking(id);
+  const b = loaded.data;
   if (!b) notFound();
+  const ref = bookingRef(b.id);
 
   return (
     <>
+      <DataSourceBadge loaded={loaded} />
       <ScreenLabel>05 / Payment success · stamp enters in 400 ms</ScreenLabel>
       <PageHeader
         crumbs={[{ label: "Bookings", href: "/host/bookings" }, { label: "Confirmed" }]}
@@ -23,17 +27,17 @@ export default async function BookingConfirmedPage({ params }: { params: Promise
             <span className="md:hidden">
               {b.vendor} is booked for {b.event}.
             </span>
-            <span className="hidden md:inline">Booking #{b.id}</span>
+            <span className="hidden md:inline">Booking #{ref}</span>
           </>
         }
       />
       <p role="status" className="sr-only">
-        Booked. {b.activity} with {b.vendor}, booking {b.id}.
+        Booked. {b.activity} with {b.vendor}, booking {ref}.
       </p>
       {/* The stamp animates once (~400 ms, transform + opacity). globals.css makes it static under reduced motion. */}
       <BookingTicket
         className="max-w-222"
-        bookingId={b.id}
+        bookingId={ref}
         callTime={b.callTime}
         activity={b.activity}
         vendor={`${b.vendor} · ${b.date}`}

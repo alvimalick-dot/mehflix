@@ -1,49 +1,97 @@
 "use client";
 
-import { useState } from "react";
+import { useActionState, useState } from "react";
 import { Button } from "@/components/ui";
+import { changeBookingStatus, type PartnerState } from "@/app/actions/partner";
 import { cn } from "@/lib/cn";
+import type { BookingStatus } from "@/lib/mock-partner";
 
 const STEPS = ["Requested", "Accepted", "Paid", "Completed"] as const;
 
-/** Timeline + "Mark completed" action, sharing completion state. */
+const REACHED: Record<BookingStatus, number> = { requested: 0, accepted: 1, paid: 2, completed: 3, cancelled: 0, rejected: 0, expired: 0 };
+const CLOSED: Partial<Record<BookingStatus, string>> = {
+  cancelled: "This booking was cancelled.",
+  rejected: "You declined this booking.",
+  expired: "This booking request expired.",
+};
+
+/**
+ * Timeline + vendor actions (accept / decline a request, mark completed).
+ * Live: each action is a booking transition through the API. Demo: completion is local only.
+ */
 export function BookingProgress({
-  reached,
+  status,
   bookingId,
   whatsapp,
+  live,
 }: {
-  /** Index of the last reached step (0–3). */
-  reached: number;
+  status: BookingStatus;
   bookingId: string;
-  whatsapp: string;
+  whatsapp?: string;
+  live: boolean;
 }) {
-  const [done, setDone] = useState(reached >= 3);
+  const [demoDone, setDemoDone] = useState(false);
+  const [state, action, pending] = useActionState(changeBookingStatus, {} as PartnerState);
+  const reached = REACHED[status];
+  const done = status === "completed" || (!live && demoDone);
   const last = done ? 3 : reached;
+  const closed = CLOSED[status];
+  const canComplete = status === "paid";
+
   return (
     <>
-      <div className="flex flex-wrap gap-3 sm:absolute sm:right-0 sm:top-13">
-        <Button
-          onClick={() => setDone(true)}
-          disabled={done || reached < 2}
-          className="w-full sm:w-52"
-          aria-describedby={reached < 2 ? `${bookingId}-why` : undefined}
-        >
-          {done ? "Completed" : "Mark completed"}
-        </Button>
-        <a
-          href={`https://wa.me/${whatsapp.replace(/\D/g, "")}`}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex min-h-11 w-full items-center justify-center rounded-ctl border-[1.5px] border-ink bg-white px-6 text-sm font-bold hover:bg-paper sm:hidden"
-        >
-          Chat on WhatsApp
-        </a>
-        {reached < 2 && (
+      <form action={live ? action : undefined} className="flex flex-wrap gap-3 sm:absolute sm:right-0 sm:top-13">
+        <input type="hidden" name="bookingId" value={bookingId} />
+        {status === "requested" && live ? (
+          <>
+            <Button type="submit" name="status" value="accepted" className="w-full sm:w-52" loading={pending} loadingLabel="Saving…">
+              Accept booking
+            </Button>
+            <Button type="submit" name="status" value="rejected" variant="secondary" className="w-full sm:w-40" disabled={pending}>
+              Decline
+            </Button>
+          </>
+        ) : (
+          <Button
+            type={live ? "submit" : "button"}
+            name="status"
+            value="completed"
+            onClick={live ? undefined : () => setDemoDone(true)}
+            disabled={done || !canComplete || Boolean(closed)}
+            loading={pending}
+            loadingLabel="Saving…"
+            className="w-full sm:w-52"
+            aria-describedby={!done && !canComplete && !closed ? `${bookingId}-why` : undefined}
+          >
+            {done ? "Completed" : closed ? "Closed" : "Mark completed"}
+          </Button>
+        )}
+        {whatsapp && (
+          <a
+            href={`https://wa.me/${whatsapp.replace(/\D/g, "")}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-11 w-full items-center justify-center rounded-ctl border-[1.5px] border-ink bg-white px-6 text-sm font-bold hover:bg-paper sm:hidden"
+          >
+            Chat on WhatsApp
+          </a>
+        )}
+        {!done && !closed && !canComplete && status !== "requested" && (
           <p id={`${bookingId}-why`} className="w-full text-sm text-muted sm:w-52">
             Available once the advance is paid.
           </p>
         )}
-      </div>
+        {status === "requested" && !live && (
+          <p id={`${bookingId}-why`} className="w-full text-sm text-muted sm:w-52">
+            Accept the request to continue.
+          </p>
+        )}
+        {state.error && (
+          <p role="alert" className="w-full text-sm font-bold text-error sm:w-52">
+            {state.error}
+          </p>
+        )}
+      </form>
 
       <section className="mt-8 border border-line bg-white p-4 md:p-5" aria-labelledby="timeline-title">
         <h2 id="timeline-title" className="font-display text-xl md:text-[1.6rem]">
@@ -66,7 +114,16 @@ export function BookingProgress({
           ))}
         </ol>
         <p role="status" className="mt-3 text-sm text-muted">
-          {done ? "Marked completed. The client can now leave a review." : last === 2 ? "Awaiting completion" : null}
+          {state.info ??
+            (closed
+              ? closed
+              : done
+                ? "Marked completed. The client can now leave a review."
+                : last === 2
+                  ? "Awaiting completion"
+                  : status === "requested"
+                    ? "Awaiting your reply"
+                    : null)}
         </p>
       </section>
     </>

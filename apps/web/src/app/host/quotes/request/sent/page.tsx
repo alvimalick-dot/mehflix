@@ -5,9 +5,11 @@ import { countWord } from "@/lib/mock-host-bookings";
 
 export const metadata: Metadata = { title: "Request sent · MEHFLIX" };
 
-export default async function RequestSentPage({ searchParams }: { searchParams: Promise<{ n?: string }> }) {
-  const { n } = await searchParams;
+export default async function RequestSentPage({ searchParams }: { searchParams: Promise<{ n?: string; s?: string; event?: string }> }) {
+  const { n, s: sessionsParam, event } = await searchParams;
   const count = Math.max(1, Math.min(10, Number(n) || 2));
+  const sessions = Math.max(1, Math.min(20, Number(sessionsParam) || 2));
+  const eventName = event?.trim().slice(0, 120) || "Brand Futures 2027";
   const heading = count === 1 ? "One vendor can now reply" : `${countWord(count)} vendors can now reply`;
 
   return (
@@ -16,7 +18,7 @@ export default async function RequestSentPage({ searchParams }: { searchParams: 
       <PageHeader
         crumbs={[{ label: "Quotes", href: "/host/quotes" }, { label: "Request sent" }]}
         title="Request sent"
-        subtitle="Brand Futures 2027"
+        subtitle={eventName}
       />
       <section
         role="status"
@@ -30,7 +32,7 @@ export default async function RequestSentPage({ searchParams }: { searchParams: 
           <span id="sent-title">{heading}</span>
         </Display>
         <p className="mt-4 text-muted tnum">
-          {count} {count === 1 ? "vendor" : "vendors"} invited · 2 sessions. I&rsquo;ll keep their responses together in Quotes.
+          {count} {count === 1 ? "vendor" : "vendors"} invited · {sessions} {sessions === 1 ? "session" : "sessions"}. I&rsquo;ll keep their responses together in Quotes.
         </p>
         <ButtonLink href="/host/quotes" className="mt-10 hidden min-w-62 md:inline-flex">
           View quote requests

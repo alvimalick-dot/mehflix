@@ -1,44 +1,82 @@
 "use client";
 
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
 import { BoxField, Button, Card, PageHeader } from "@/components/ui";
 import { Field, Input, Select } from "@/components/ui";
+import { addBlackout, removeAvailability } from "@/app/actions/partner";
 import { cn } from "@/lib/cn";
-import { calendarMonth } from "@/lib/mock-partner";
+import type { DayRange } from "@/lib/mock-partner";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const BASE = { year: 2027, month: 1 }; // February 2027 (0-based month)
 
-type Block = { from: number; to: number; reason: string; monthKey: string };
+const pad = (n: number) => String(n).padStart(2, "0");
+const dayKey = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
+const dayOf = (key: string) => Number(key.slice(8, 10));
+const label = (key: string) =>
+  new Date(`${key}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" });
 
-const keyOf = (y: number, m: number) => `${y}-${m}`;
+/** "18–19 February", "25 February" or "30 January–2 February". */
+function rangeText(r: DayRange) {
+  if (r.from.slice(0, 7) === r.to.slice(0, 7)) {
+    const month = new Date(`${r.from}T12:00:00Z`).toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" });
+    return `${r.from === r.to ? dayOf(r.from) : `${dayOf(r.from)}–${dayOf(r.to)}`} ${month}`;
+  }
+  return `${label(r.from)}–${label(r.to)}`;
+}
 
-/** Month availability grid with booked / blocked days and a block-range form. */
-export function Availability() {
+/**
+ * Month availability grid with booked days (from confirmed bookings) and blocked ranges.
+ * Live: blocking / unblocking writes blackout availability through the API. Demo: local only.
+ */
+export function Availability({
+  live,
+  vendorId,
+  start,
+  booked: bookedRanges,
+  blocked: initialBlocks,
+}: {
+  live: boolean;
+  vendorId?: string;
+  start: { year: number; month: number };
+  booked: DayRange[];
+  blocked: DayRange[];
+}) {
+  const router = useRouter();
   const [offset, setOffset] = useState(0);
-  const [blocks, setBlocks] = useState<Block[]>([
-    { from: 25, to: 25, reason: "Maintenance", monthKey: keyOf(BASE.year, BASE.month) },
-  ]);
+  const [blocks, setBlocks] = useState<DayRange[]>(initialBlocks);
   const [formOpen, setFormOpen] = useState(false);
   const [from, setFrom] = useState(10);
   const [to, setTo] = useState(11);
   const [reason, setReason] = useState("Equipment maintenance");
   const [notice, setNotice] = useState<string | null>(null);
+  const [saving, startSaving] = useTransition();
 
-  const first = new Date(BASE.year, BASE.month + offset, 1);
+  const first = new Date(start.year, start.month + offset, 1);
   const y = first.getFullYear();
   const m = first.getMonth();
-  const mk = keyOf(y, m);
   const days = new Date(y, m + 1, 0).getDate();
   const lead = (first.getDay() + 6) % 7; // Monday-first
-  const label = first.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+  const monthLabel = first.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
   const monthName = first.toLocaleDateString("en-GB", { month: "long" });
+  const monthStart = dayKey(y, m, 1);
+  const monthEnd = dayKey(y, m, days);
+  const inMonth = (r: DayRange) => r.from <= monthEnd && r.to >= monthStart;
 
-  const booked = new Set(mk === keyOf(BASE.year, BASE.month) ? calendarMonth.booked : []);
-  const blocked = new Set<number>();
-  blocks.filter((b) => b.monthKey === mk).forEach((b) => {
-    for (let d = b.from; d <= b.to; d++) blocked.add(d);
-  });
+  const daysOf = (ranges: DayRange[]) => {
+    const set = new Set<number>();
+    for (const r of ranges.filter(inMonth)) {
+      for (let d = 1; d <= days; d++) {
+        const k = dayKey(y, m, d);
+        if (k >= r.from && k <= r.to) set.add(d);
+      }
+    }
+    return set;
+  };
+  const monthBooked = bookedRanges.filter(inMonth);
+  const booked = daysOf(bookedRanges);
+  const blocked = daysOf(blocks);
+  const monthBlocks = blocks.filter(inMonth);
 
   function addBlock(e: React.FormEvent) {
     e.preventDefault();
@@ -49,15 +87,48 @@ export function Availability() {
       setNotice("That range includes a booked date. Choose dates without bookings.");
       return;
     }
-    setBlocks((bs) => [...bs, { from: a, to: b, reason: reason || "Unavailable", monthKey: mk }]);
-    setNotice(`Blocked ${a === b ? a : `${a}–${b}`} ${monthName}.`);
-    setFormOpen(false);
+    const range: DayRange = { id: `local-${Date.now()}`, from: dayKey(y, m, a), to: dayKey(y, m, b), label: reason || "Unavailable" };
+    const done = `Blocked ${a === b ? a : `${a}–${b}`} ${monthName}.`;
+    if (!live || !vendorId) {
+      setBlocks((bs) => [...bs, range]);
+      setNotice(done);
+      setFormOpen(false);
+      return;
+    }
+    startSaving(async () => {
+      const res = await addBlackout(vendorId, range.from, range.to, reason);
+      if (res.error) {
+        setNotice(res.error);
+        return;
+      }
+      setBlocks((bs) => [...bs, res.block ?? range]);
+      setNotice(done);
+      setFormOpen(false);
+      router.refresh();
+    });
+  }
+
+  function unblock(b: DayRange) {
+    const done = `Unblocked ${rangeText(b)}.`;
+    if (!live || !vendorId) {
+      setBlocks((bs) => bs.filter((x) => x !== b));
+      setNotice(done);
+      return;
+    }
+    startSaving(async () => {
+      const res = await removeAvailability(vendorId, b.id);
+      if (res.error) {
+        setNotice(res.error);
+        return;
+      }
+      setBlocks((bs) => bs.filter((x) => x.id !== b.id));
+      setNotice(done);
+      router.refresh();
+    });
   }
 
   const cells: (number | null)[] = [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => i + 1)];
   while (cells.length % 7) cells.push(null);
-
-  const monthBlocks = blocks.filter((b) => b.monthKey === mk);
 
   return (
     <>
@@ -102,7 +173,9 @@ export function Availability() {
             <Input id="block-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
           <div className="flex gap-3">
-            <Button type="submit">Block dates</Button>
+            <Button type="submit" loading={saving} loadingLabel="Saving…">
+              Block dates
+            </Button>
             <Button type="button" variant="secondary" onClick={() => setFormOpen(false)}>
               Cancel
             </Button>
@@ -111,9 +184,9 @@ export function Availability() {
       )}
 
       <div className="grid items-start gap-5 lg:grid-cols-[2.3fr_1fr]">
-        <section className="border border-line bg-white p-3 sm:p-4 md:p-5" aria-label={`${label} availability`}>
+        <section className="border border-line bg-white p-3 sm:p-4 md:p-5" aria-label={`${monthLabel} availability`}>
           <div className="flex items-center justify-between gap-4">
-            <h2 className="font-display text-xl md:text-[1.6rem]">{label}</h2>
+            <h2 className="font-display text-xl md:text-[1.6rem]">{monthLabel}</h2>
             <div className="flex items-stretch border border-line">
               <button type="button" onClick={() => setOffset((o) => o - 1)} className="min-h-11 min-w-11 font-bold hover:bg-paper" aria-label="Previous month">
                 <span aria-hidden>‹</span>
@@ -128,7 +201,7 @@ export function Availability() {
           </div>
 
           <table className="mt-4 w-full table-fixed border-separate border-spacing-1 sm:border-spacing-[3px]">
-            <caption className="sr-only">{label}: booked and blocked dates</caption>
+            <caption className="sr-only">{monthLabel}: booked and blocked dates</caption>
             <thead>
               <tr>
                 {WEEKDAYS.map((d) => (
@@ -184,25 +257,18 @@ export function Availability() {
           </div>
           <div className="flex flex-col gap-3">
             <BoxField label="Booked · Blue tint" className="hidden sm:block">
-              {booked.size ? calendarMonth.bookedNote : "No bookings this month"}
+              {monthBooked.length ? monthBooked.map((b) => `${rangeText(b)} · ${b.label}`).join("; ") : "No bookings this month"}
             </BoxField>
             {monthBlocks.length === 0 ? (
               <BoxField label="Blocked · Neutral tint">No blocked dates this month</BoxField>
             ) : (
               monthBlocks.map((b) => (
-                <BoxField key={`${b.from}-${b.to}`} label="Blocked range">
+                <BoxField key={b.id} label="Blocked range">
                   <span className="flex items-center justify-between gap-3">
                     <span>
-                      {b.from === b.to ? b.from : `${b.from}–${b.to}`} {monthName} · {b.reason}
+                      {rangeText(b)} · {b.label}
                     </span>
-                    <button
-                      type="button"
-                      className="min-h-11 text-sm font-bold hover:underline"
-                      onClick={() => {
-                        setBlocks((bs) => bs.filter((x) => x !== b));
-                        setNotice(`Unblocked ${b.from === b.to ? b.from : `${b.from}–${b.to}`} ${monthName}.`);
-                      }}
-                    >
+                    <button type="button" className="min-h-11 text-sm font-bold hover:underline disabled:text-muted" disabled={saving} onClick={() => unblock(b)}>
                       Unblock
                     </button>
                   </span>

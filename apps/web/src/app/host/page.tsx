@@ -1,18 +1,45 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { EventRunSheet } from "@/components/host/event-run-sheet";
-import { ButtonLink, Card, PageHeader, StatCard, StateStrip, TrustBand } from "@/components/ui";
+import { ButtonLink, Card, EmptyState, PageHeader, StatCard, StateStrip, TrustBand } from "@/components/ui";
+import { DataSourceBadge } from "@/components/ui/data-source";
+import { demoEventViews, getHostEvents, getOpenQuotes } from "@/lib/api/host";
+import { load } from "@/lib/api/load";
 import { pkr } from "@/lib/cn";
-import { hostEvents, quotes } from "@/lib/mock";
-import { extrasFor } from "@/lib/mock-host";
+import { quotes as demoQuotes, type Quote } from "@/lib/mock";
 
 export const metadata: Metadata = { title: "Overview" };
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-export default function HostOverviewPage() {
-  const next = hostEvents[0]!;
-  const x = extrasFor(next);
+export default async function HostOverviewPage() {
+  const loaded = await load(getHostEvents, demoEventViews, { needsAuth: true });
+  // Quotes come from a separate endpoint; only try it when events came from the API.
+  const quotesLoaded =
+    loaded.source === "api"
+      ? await load<Pick<Quote, "id" | "vendor" | "slot" | "validUntil" | "tier" | "revisions">[]>(getOpenQuotes, demoQuotes, { needsAuth: true })
+      : { data: demoQuotes, source: "demo" as const };
+  const quotes = quotesLoaded.data;
+  const views = loaded.data;
+  const hostEvents = views.map((v) => v.event);
+  const nextView = views[0];
+
+  if (!nextView) {
+    return (
+      <div>
+        <DataSourceBadge loaded={loaded} />
+        <PageHeader title="Overview" subtitle="Plan your first event to start a run sheet." />
+        <EmptyState
+          title="No events yet"
+          body="Create an event to start your run sheet, request quotes and book vendors."
+          action={<ButtonLink href="/host/events/new">Create event</ButtonLink>}
+        />
+      </div>
+    );
+  }
+
+  const next = nextView.event;
+  const x = nextView.extras;
   const allLines = hostEvents.flatMap((e) => e.lines);
   const quotesIn = allLines.filter((l) => l.status === "quotes").length;
   const booked = allLines.filter((l) => l.status === "booked" || l.status === "paid").length;
@@ -20,6 +47,8 @@ export default function HostOverviewPage() {
 
   return (
     <div>
+      <DataSourceBadge loaded={loaded} />
+      {loaded.source === "api" && <DataSourceBadge loaded={quotesLoaded} />}
       <PageHeader
         title="Overview"
         subtitle={`Next up: ${next.name} · ${next.city} · ${next.dates}`}
@@ -36,7 +65,7 @@ export default function HostOverviewPage() {
       />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard inverted label="Upcoming events" value={pad(hostEvents.length)} note="Next in February" />
+        <StatCard inverted label="Upcoming events" value={pad(hostEvents.length)} note={nextView.live ? `Next: ${x.dayLabel}` : "Next in February"} />
         <StatCard label="Lines with quotes in" value={pad(quotesIn)} note="Ready to compare" />
         <StatCard label="Booked lines" value={pad(booked)} note="Advance protected" />
         <StatCard label="Lines to fill" value={pad(open)} note="Add a vendor or wait for quotes" />
@@ -49,7 +78,7 @@ export default function HostOverviewPage() {
               Next event
             </h2>
             <p className="text-muted tnum">
-              {x.dateLabel} · {next.guests} guests · {pkr(x.spent)} of {pkr(x.budgetCap)} committed
+              {x.dateLabel} · {next.guests} guests · {pkr(x.spent)}{x.budgetCap > 0 ? ` of ${pkr(x.budgetCap)}` : ""} committed
             </p>
           </div>
           <Link href={`/host/events/${next.id}`} className="inline-flex min-h-11 items-center gap-2 font-bold text-gel hover:underline">
@@ -69,6 +98,7 @@ export default function HostOverviewPage() {
           }
           bodyClassName="pt-2 md:pt-2"
         >
+          {quotes.length === 0 && <p className="py-3 text-muted">No open quotes yet. Request quotes from an event line.</p>}
           <ul className="divide-y divide-line">
             {quotes.map((q) => {
               const latest = q.revisions[q.revisions.length - 1]!;

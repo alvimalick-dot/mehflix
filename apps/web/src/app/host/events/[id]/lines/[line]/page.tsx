@@ -3,35 +3,36 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LineDetail } from "@/components/host/line-detail";
 import { Breadcrumb, StateStrip, StatusPill } from "@/components/ui";
+import { DataSourceBadge } from "@/components/ui/data-source";
+import { loadHostEvent } from "@/lib/api/host";
 import { cn } from "@/lib/cn";
-import { eventById } from "@/lib/mock";
-import { extrasFor } from "@/lib/mock-host";
 
 type Params = Promise<{ id: string; line: string }>;
 
-function resolve(id: string, line: string) {
-  const event = eventById(id);
+async function resolve(id: string, line: string) {
+  const loaded = await loadHostEvent(id);
+  const view = loaded.data;
   const idx = Number(line) - 1;
-  const l = event?.lines[idx];
-  return event && l ? { event, idx, line: l } : null;
+  const l = view?.event.lines[idx];
+  return { loaded, r: view && l ? { event: view.event, x: view.extras, idx, line: l } : null };
 }
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { id, line } = await params;
-  const r = resolve(id, line);
+  const { r } = await resolve(id, line);
   return { title: r ? `${r.line.activity} · ${r.event.name}` : "Run sheet line" };
 }
 
 export default async function LinePage({ params }: { params: Params }) {
   const { id, line } = await params;
-  const r = resolve(id, line);
+  const { loaded, r } = await resolve(id, line);
   if (!r) notFound();
-  const { event, idx } = r;
-  const x = extrasFor(event);
+  const { event, idx, x } = r;
   const back = `/host/events/${event.id}`;
 
   return (
     <div>
+      <DataSourceBadge loaded={loaded} />
       <Breadcrumb
         items={[
           { label: "My events", href: "/host/events" },

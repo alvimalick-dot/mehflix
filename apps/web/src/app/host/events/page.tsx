@@ -1,20 +1,25 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ButtonLink, EmptyState, PageHeader, StateStrip, Tabs } from "@/components/ui";
-import { draftEvents, pastEvents, upcomingEvents, type EventSummary } from "@/lib/mock-host";
+import { DataSourceBadge } from "@/components/ui/data-source";
+import { demoEventTabs, getEventTabs } from "@/lib/api/host";
+import { load } from "@/lib/api/load";
+import type { EventSummary } from "@/lib/mock-host";
 
 export const metadata: Metadata = { title: "My events" };
 
-const TABS = [
-  { key: "upcoming", label: "Upcoming", items: upcomingEvents },
-  { key: "drafts", label: "Drafts", items: draftEvents },
-  { key: "past", label: "Past", items: pastEvents },
+const TAB_KEYS = [
+  { key: "upcoming", label: "Upcoming" },
+  { key: "drafts", label: "Drafts" },
+  { key: "past", label: "Past" },
 ] as const;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
 export default async function MyEventsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { tab } = await searchParams;
+  const loaded = await load(getEventTabs, demoEventTabs, { needsAuth: true });
+  const TABS = TAB_KEYS.map((t) => ({ ...t, items: loaded.data[t.key] }));
   const active = Math.max(
     0,
     TABS.findIndex((t) => t.key === tab),
@@ -23,6 +28,7 @@ export default async function MyEventsPage({ searchParams }: { searchParams: Pro
 
   return (
     <div>
+      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "My events", href: "/host/events" }, { label: "MEHFLIX" }]}
         title="My events"

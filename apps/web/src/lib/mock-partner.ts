@@ -1,6 +1,7 @@
 /**
  * Partner (vendor) workspace demo data, mirroring the Figma partner boards.
- * Replace with API calls once the partner endpoints exist.
+ * Live data comes from `lib/api/partner.ts`; these records are the fallback shown when
+ * signed out or when the API is offline, and they define the shapes the screens render.
  * Amounts are whole rupees (the API uses paisa — divide by 100).
  */
 import type { Revision } from "@/components/ui/production";
@@ -62,12 +63,28 @@ export const earnings = {
 /* Verification                                                        */
 /* ------------------------------------------------------------------ */
 
-export type VerificationStatus = "review" | "rejected" | "more-info" | "submitted";
+export type VerificationStatus = "draft" | "review" | "rejected" | "more-info" | "submitted" | "approved";
 
 export const verificationStates: Record<
   VerificationStatus,
   { title: string; chip: string; panelTitle: string; heading: string; body: string; action: { label: string; href: string; primary: boolean } }
 > = {
+  draft: {
+    title: "Not submitted",
+    chip: "Draft",
+    panelTitle: "Application status",
+    heading: "Finish your application",
+    body: "Add your business details and verification files, then submit them for review.",
+    action: { label: "Continue application", href: "/partner/onboarding", primary: true },
+  },
+  approved: {
+    title: "Verified",
+    chip: "Verified",
+    panelTitle: "Application status",
+    heading: "Your business is verified",
+    body: "Your listing is live in the marketplace.",
+    action: { label: "Edit listing", href: "/partner/listing", primary: false },
+  },
   review: {
     title: "Under review",
     chip: "Under review",
@@ -221,7 +238,7 @@ export const quoteRevisions: Revision[] = [
 /* Bookings                                                            */
 /* ------------------------------------------------------------------ */
 
-export type BookingStatus = "paid" | "accepted" | "completed";
+export type BookingStatus = "requested" | "accepted" | "paid" | "completed" | "cancelled" | "rejected" | "expired";
 
 export type PartnerBooking = {
   id: string;
@@ -233,9 +250,10 @@ export type PartnerBooking = {
   total: number;
   advance: number;
   status: BookingStatus;
-  client: string;
-  company: string;
-  mobile: string;
+  /** Client contact. The API doesn't share it yet, so live bookings leave these empty. */
+  client?: string;
+  company?: string;
+  mobile?: string;
 };
 
 export const partnerBookings: PartnerBooking[] = [
@@ -286,9 +304,13 @@ export const partnerBookings: PartnerBooking[] = [
 export const bookingById = (id: string) => partnerBookings.find((b) => b.id === id);
 
 export const bookingStatusLabel: Record<BookingStatus, string> = {
+  requested: "Requested",
   paid: "Advance paid",
   accepted: "Accepted",
   completed: "Completed",
+  cancelled: "Cancelled",
+  rejected: "Declined",
+  expired: "Expired",
 };
 
 /* ------------------------------------------------------------------ */
@@ -305,6 +327,42 @@ export const calendarMonth = {
   bookedNote: "18–19 February · Brand Futures",
   blockedNote: "25 February · Maintenance",
 };
+
+/** Date ranges (inclusive, Asia/Karachi calendar days) shown on the availability grid. */
+export type DayRange = { id: string; from: string; to: string; label: string };
+
+export const demoCalendar = {
+  /** Month the grid opens on (0-based month). */
+  start: { year: 2027, month: 1 },
+  booked: [{ id: "MF-204", from: "2027-02-18", to: "2027-02-19", label: "Brand Futures" }] as DayRange[],
+  blocked: [{ id: "blk-25", from: "2027-02-25", to: "2027-02-25", label: "Maintenance" }] as DayRange[],
+};
+
+/* ------------------------------------------------------------------ */
+/* Listing                                                             */
+/* ------------------------------------------------------------------ */
+
+export type PartnerPackage = {
+  id: string;
+  name: string;
+  description: string;
+  pricingMode: "fixed" | "quote";
+  /** Whole rupees; 0 when priced on request. */
+  price: number;
+  maxGuests?: number;
+};
+
+export type PartnerMedia = { id: string; url: string; kind: "gallery" | "cover" | "video"; caption?: string };
+
+export const demoPackages: PartnerPackage[] = [
+  { id: "pkg-full", name: "Full production", description: "PA, lighting, operators and teardown", pricingMode: "fixed", price: 180000 },
+];
+
+export const demoMedia: PartnerMedia[] = [
+  { id: "m1", url: "/images/sound-crew.jpg", kind: "cover" },
+  { id: "m2", url: "/images/concert-lahore.jpg", kind: "gallery" },
+  { id: "m3", url: "/images/sound-crew-wide.jpg", kind: "gallery" },
+];
 
 /* ------------------------------------------------------------------ */
 /* Subscription                                                        */

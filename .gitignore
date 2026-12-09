@@ -61,3 +61,6 @@ supabase/.temp/
 
 # Vercel
 .vercel/
+
+# Design exports
+*.zip

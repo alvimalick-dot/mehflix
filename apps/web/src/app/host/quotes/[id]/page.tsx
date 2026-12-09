@@ -1,15 +1,21 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ButtonLink, Display } from "@/components/ui";
+import { ButtonLink, Display, buttonClass } from "@/components/ui";
+import { DataSourceBadge } from "@/components/ui/data-source";
+import { acceptQuote } from "@/app/actions/host";
+import { ActionButton } from "@/components/host-quotes/action-button";
+import { getHostQuote, loadDetail } from "@/lib/api/host";
 import { QuoteStack } from "@/components/ui/production";
 import { BackLink, ScreenLabel, StickyActions } from "@/components/host-quotes/bits";
 import { CompareStack, revisionTone } from "@/components/host-quotes/compare-card";
 import { cn, pkr, pkrDelta } from "@/lib/cn";
-import { ADVANCE_RATE, countWord, quoteById, type QuoteRevision } from "@/lib/mock-host-bookings";
+import { ADVANCE_RATE, countWord, quoteById, type HostQuote, type QuoteRevision } from "@/lib/mock-host-bookings";
+
+const loadQuote = (id: string) => loadDetail<HostQuote | null>(id, getHostQuote, () => quoteById(id));
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const q = quoteById(id);
+  const q = (await loadQuote(id)).data;
   return { title: q ? `What changed · ${q.vendor} · MEHFLIX` : "Quote · MEHFLIX" };
 }
 
@@ -56,8 +62,22 @@ function diff(earlier: QuoteRevision, latest: QuoteRevision): Row[] {
 
 export default async function QuoteChangesPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const quote = quoteById(id);
+  const loaded = await loadQuote(id);
+  const quote = loaded.data;
   if (!quote) notFound();
+  const live = loaded.source === "api";
+  const accept = (label: string, className?: string) =>
+    live ? (
+      quote.status === "open" ? (
+        <ActionButton action={acceptQuote.bind(null, quote.id)} className={buttonClass("secondary", "md", className)} pendingLabel="Accepting…">
+          {label}
+        </ActionButton>
+      ) : null
+    ) : (
+      <ButtonLink href={`/host/checkout?quote=${quote.id}`} variant="secondary" className={className}>
+        {label}
+      </ButtonLink>
+    );
 
   const revs = quote.revisions;
   const latest = revs[revs.length - 1]!;
@@ -65,6 +85,7 @@ export default async function QuoteChangesPage({ params }: { params: Promise<{ i
 
   const header = (
     <>
+      <DataSourceBadge loaded={loaded} />
       <ScreenLabel>01 / Quote revision changes</ScreenLabel>
       <BackLink href="/host/quotes/compare">Compare quotes</BackLink>
       <Display className="text-[2.5rem] md:text-[4rem]">{earlier ? "What changed" : "Original quote"}</Display>
@@ -90,7 +111,15 @@ export default async function QuoteChangesPage({ params }: { params: Promise<{ i
           revisions={revs}
         />
         <StickyActions>
-          <ButtonLink href={`/host/checkout?quote=${quote.id}`}>Accept quote</ButtonLink>
+          {live ? (
+            quote.status === "open" && (
+              <ActionButton action={acceptQuote.bind(null, quote.id)} className={buttonClass("primary", "md")} pendingLabel="Accepting…">
+                Accept quote
+              </ActionButton>
+            )
+          ) : (
+            <ButtonLink href={`/host/checkout?quote=${quote.id}`}>Accept quote</ButtonLink>
+          )}
           <ButtonLink href={`/host/quotes/${quote.id}/source`} variant="secondary">
             View source quote
           </ButtonLink>
@@ -159,9 +188,7 @@ export default async function QuoteChangesPage({ params }: { params: Promise<{ i
         <ButtonLink href={`/host/quotes/${quote.id}/source`} className="md:min-w-55">
           View source quotes
         </ButtonLink>
-        <ButtonLink href={`/host/checkout?quote=${quote.id}`} variant="secondary" className="max-md:hidden">
-          Accept revision {latest.n}
-        </ButtonLink>
+        {accept(`Accept revision ${latest.n}`, "max-md:hidden")}
       </StickyActions>
 
       <section aria-labelledby="all-revisions" className="mt-14 max-w-2xl">

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { startTransition, useActionState, useState } from "react";
+import type { HostActionState } from "@/app/actions/host";
 import { Button, buttonClass, Display } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { StickyActions } from "./bits";
@@ -9,12 +10,29 @@ import { StickyActions } from "./bits";
 const boxCls =
   "border border-line bg-white px-3.5 py-3 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-gel";
 
-export function ReviewForm({ bookingId, vendor, vendorSlug }: { bookingId: string; vendor: string; vendorSlug: string }) {
+export function ReviewForm({
+  bookingId,
+  vendor,
+  vendorSlug,
+  completed = true,
+  action,
+}: {
+  bookingId: string;
+  vendor: string;
+  vendorSlug: string;
+  /** Whether the vendor has marked the booking complete (reviews need it). */
+  completed?: boolean;
+  /** API mode: POST /api/reviews. Without it the form is a local demo. */
+  action?: (prev: HostActionState, form: FormData) => Promise<HostActionState>;
+}) {
   const [rating, setRating] = useState(4);
   const [text, setText] = useState("Audio was clear and setup ran on time.");
   const [files, setFiles] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
+  const [doneLocal, setDone] = useState(false);
+  const [state, publish, publishing] = useActionState(action ?? (async (s: HostActionState) => s), {});
+  const done = doneLocal || state.info === "published";
+  const shownError = error ?? state.error ?? null;
 
   if (done) {
     return (
@@ -44,6 +62,13 @@ export function ReviewForm({ bookingId, vendor, vendorSlug }: { bookingId: strin
       onSubmit={(e) => {
         e.preventDefault();
         if (!text.trim()) return setError("Write a sentence about how it went.");
+        if (action) {
+          const fd = new FormData();
+          fd.set("rating", String(rating));
+          fd.set("text", text.trim());
+          startTransition(() => publish(fd));
+          return;
+        }
         setDone(true);
       }}
       className="flex flex-col gap-5 md:border md:border-line md:bg-white md:p-5"
@@ -51,7 +76,15 @@ export function ReviewForm({ bookingId, vendor, vendorSlug }: { bookingId: strin
       <div className="hidden border border-line bg-white px-3.5 py-3 md:block">
         <div className="text-xs font-bold text-muted">Completion</div>
         <p className="mt-1">
-          <span aria-hidden>✓ </span>Vendor completed the booking
+          {completed ? (
+            <>
+              <span aria-hidden>✓ </span>Vendor completed the booking
+            </>
+          ) : (
+            <>
+              <span aria-hidden>○ </span>Waiting for the vendor to mark the booking complete
+            </>
+          )}
         </p>
       </div>
 
@@ -80,7 +113,7 @@ export function ReviewForm({ bookingId, vendor, vendorSlug }: { bookingId: strin
         </div>
       </fieldset>
 
-      <div className={cn(boxCls, error && "border-error")}>
+      <div className={cn(boxCls, shownError && "border-error")}>
         <label htmlFor="review-text" className="block text-xs font-bold text-muted">
           Your review
         </label>
@@ -88,8 +121,8 @@ export function ReviewForm({ bookingId, vendor, vendorSlug }: { bookingId: strin
           id="review-text"
           rows={3}
           value={text}
-          aria-invalid={!!error}
-          aria-describedby={error ? "review-error" : undefined}
+          aria-invalid={!!shownError}
+          aria-describedby={shownError ? "review-error" : undefined}
           onChange={(e) => {
             setText(e.target.value);
             setError(null);
@@ -97,9 +130,9 @@ export function ReviewForm({ bookingId, vendor, vendorSlug }: { bookingId: strin
           className="mt-1 w-full resize-y bg-transparent outline-none"
         />
       </div>
-      {error && (
+      {shownError && (
         <p id="review-error" role="alert" className="-mt-3 text-sm text-error">
-          {error}
+          {shownError}
         </p>
       )}
 
@@ -131,7 +164,7 @@ export function ReviewForm({ bookingId, vendor, vendorSlug }: { bookingId: strin
       </div>
 
       <StickyActions className="md:mt-36 md:justify-end">
-        <Button type="submit" className="md:min-w-58">
+        <Button type="submit" className="md:min-w-58" loading={publishing}>
           Publish review
         </Button>
       </StickyActions>

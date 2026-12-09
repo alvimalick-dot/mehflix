@@ -2,6 +2,8 @@ import Link from "next/link";
 import { buttonClass, Display, TrustBand } from "@/components/ui";
 import { cn, pkr, pkrDelta } from "@/lib/cn";
 import { latestRevision, type HostQuote } from "@/lib/mock-host-bookings";
+import { acceptQuote } from "@/app/actions/host";
+import { ActionButton } from "./action-button";
 import { DeclineButton } from "./decline-button";
 
 export const revisionTone = (n: number) => ["bg-white", "bg-rev-blue", "bg-rev-pink", "bg-rev-yellow"][(n - 1) % 4]!;
@@ -13,7 +15,7 @@ const STEP_X = 7;
  * A vendor's quote as a stack of working papers: earlier revisions show only
  * their header strip, the latest revision is the full paper on top.
  */
-export function CompareStack({ quote, showAccept = true }: { quote: HostQuote; showAccept?: boolean }) {
+export function CompareStack({ quote, showAccept = true, live = false }: { quote: HostQuote; showAccept?: boolean; live?: boolean }) {
   const revs = quote.revisions;
   const latest = latestRevision(quote);
   const depth = revs.length - 1;
@@ -58,7 +60,22 @@ export function CompareStack({ quote, showAccept = true }: { quote: HostQuote; s
             {quote.responseTime}
           </p>
           <TrustBand tier={quote.tier} className="mt-4" />
-          {showAccept && (
+          {showAccept && live && quote.status === "open" && (
+            <ActionButton
+              action={acceptQuote.bind(null, quote.id)}
+              className={buttonClass("primary", "md", "mt-5 w-full")}
+              pendingLabel="Accepting…"
+              messageClassName="mt-2"
+            >
+              Accept quote
+            </ActionButton>
+          )}
+          {showAccept && live && quote.status === "accepted" && (
+            <Link href="/host/bookings" className={buttonClass("secondary", "md", "mt-5 w-full")}>
+              Accepted · view bookings
+            </Link>
+          )}
+          {showAccept && !live && (
             <Link href={`/host/checkout?quote=${quote.id}`} className={buttonClass("primary", "md", "mt-5 w-full")}>
               Accept quote
             </Link>

@@ -51,7 +51,11 @@ export function EventRunSheet({
           </thead>
           <tbody>
             {lines.map((l, i) => {
-              const action = lineAction(l.status, eventId, i + 1);
+              const fallback = lineAction(l.status, eventId, i + 1);
+              // API lines carry their own target (the booking or quote request); demo lines use the defaults.
+              const action = l.href
+                ? { label: l.href.startsWith("/host/bookings/") ? "View booking" : fallback.label, href: l.href }
+                : fallback;
               return (
                 <tr key={i} className="border-b-[1.5px] border-ink last:border-b-[3px]">
                   <td className="px-4 py-3 font-bold tnum">{l.time}</td>
