@@ -1,21 +1,12 @@
 import Link from "next/link";
 import { buttonClass } from "@/components/ui";
+import { getSessionUser } from "@/lib/api/session";
+import { homeFor } from "@/lib/api/session-constants";
 import { cn } from "@/lib/cn";
+import { readPlan } from "@/lib/plan-draft";
+import { Logo } from "./logo";
 
-export function Logo({ className, inverted }: { className?: string; inverted?: boolean }) {
-  return (
-    <Link
-      href="/"
-      aria-label="MEHFLIX home"
-      className={cn("inline-flex items-center gap-1 font-display text-[1.6rem] leading-none", inverted ? "text-white" : "text-ink", className)}
-    >
-      MEHFLIX
-      <svg aria-hidden viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor">
-        <path d="M12 0c.6 6.4 5.6 11.4 12 12-6.4.6-11.4 5.6-12 12-.6-6.4-5.6-11.4-12-12C6.4 11.4 11.4 6.4 12 0Z" />
-      </svg>
-    </Link>
-  );
-}
+export { Logo };
 
 const categories = [
   { label: "Venues", href: "/browse/venues" },
@@ -24,7 +15,9 @@ const categories = [
   { label: "Catering", href: "/browse/catering" },
 ];
 
-export function PublicHeader() {
+export async function PublicHeader() {
+  const [plan, user] = await Promise.all([readPlan(), getSessionUser()]);
+  const count = plan?.items.length ?? 0;
   return (
     <header className="border-b border-line bg-white">
       <div className="mx-auto flex h-18 max-w-320 items-center gap-6 px-5 md:px-10">
@@ -52,12 +45,18 @@ export function PublicHeader() {
           </Link>
         </nav>
         <div className="ms-auto flex items-center gap-3 md:ms-0">
-          <Link href="/sign-in" className={buttonClass("secondary", "sm", "border border-line")}>
-            Log in
+          <Link href="/plan" className={buttonClass("secondary", "sm", "border border-line")}>
+            My plan{count > 0 && <span className="ms-1 inline-flex min-w-5 justify-center rounded-full bg-ink px-1.5 text-xs text-white tnum">{count}</span>}
           </Link>
-          <Link href="/sign-in?mode=signup" className={buttonClass("primary", "sm")}>
-            Sign up
-          </Link>
+          {user ? (
+            <Link href={homeFor(user.roles)} className={buttonClass("primary", "sm")}>
+              {user.roles.includes("customer") ? "My plans" : "Workspace"}
+            </Link>
+          ) : (
+            <Link href="/sign-in" className={buttonClass("primary", "sm")}>
+              Log in
+            </Link>
+          )}
         </div>
       </div>
     </header>
@@ -71,9 +70,9 @@ export function PublicFooter() {
         <Logo inverted />
         <nav aria-label="Footer" className="mt-4 flex flex-wrap gap-x-8 gap-y-2 text-sm font-bold">
           <Link href="/browse/sound-and-lights">Explore categories</Link>
-          <Link href="/host/events">Plan company events</Link>
+          <Link href="/plan">Plan an event</Link>
           <Link href="/partner/onboarding">List your business</Link>
-          <Link href="/how-it-works">Help &amp; support</Link>
+          <Link href="/how-it-works">How it works</Link>
         </nav>
       </div>
     </footer>

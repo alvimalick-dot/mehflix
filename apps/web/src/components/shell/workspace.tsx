@@ -6,7 +6,7 @@ import { useState } from "react";
 import { signOut } from "@/app/actions/auth";
 import type { SessionUser } from "@/lib/api/session-constants";
 import { cn } from "@/lib/cn";
-import { Logo } from "./public";
+import { Logo } from "./logo";
 
 export type WorkspaceRole = "host" | "partner" | "admin" | "team";
 
