@@ -1,4 +1,5 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
+import { ForbiddenError } from "../../lib/errors";
 import { z } from "zod";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticate } from "../../middleware/auth";
@@ -30,7 +31,18 @@ router.get("/", validateQuery(z.object({ role: z.enum(["customer", "vendor"]).de
   res.json(await svc.listBookings(req.auth!.userId, q.role));
 }));
 
-router.post("/", validateBody(createBookingBody), asyncHandler(async (req, res) => {
+/**
+ * Managed marketplace: customers no longer book or request quotes from vendors
+ * directly — they send a plan to the Mehflix team (/api/plans). These legacy
+ * self-service endpoints stay for staff/tests only.
+ */
+const managedOnly: RequestHandler = (req, _res, next) => {
+  const roles = req.auth?.roles ?? [];
+  if (roles.includes("super_admin") || roles.includes("coordinator")) { next(); return; }
+  next(new ForbiddenError("Bookings are arranged by the Mehflix team. Build your plan and send it to us."));
+};
+
+router.post("/", managedOnly, validateBody(createBookingBody), asyncHandler(async (req, res) => {
   res.status(201).json(await svc.createBooking(req.auth!.userId, req.body));
 }));
 
@@ -39,7 +51,7 @@ router.get("/quote-requests", asyncHandler(async (req, res) => {
   res.json(await svc.listQuoteRequests(req.auth!.userId));
 }));
 
-router.post("/quote-requests", validateBody(z.object({
+router.post("/quote-requests", managedOnly, validateBody(z.object({
   eventSessionId: uuidSchema,
   title: z.string().trim().min(2).max(200),
   message: z.string().trim().min(10).max(2000),
@@ -58,7 +70,7 @@ router.get("/inquiries", validateQuery(z.object({
 }));
 
 // Quotes
-router.post("/inquiries/:inquiryId/quotes", validateParams(z.object({ inquiryId: uuidSchema })), validateBody(z.object({
+router.post("/inquiries/:inquiryId/quotes", managedOnly, validateParams(z.object({ inquiryId: uuidSchema })), validateBody(z.object({
   subtotalAmount: z.number().int().positive(),
   currency: z.string().length(3).default("PKR"),
   expiresAt: z.string().datetime().optional(),
@@ -73,7 +85,7 @@ router.post("/inquiries/:inquiryId/quotes", validateParams(z.object({ inquiryId:
   res.status(201).json(await svc.submitQuote(req.auth!.userId, req.params.inquiryId, req.body));
 }));
 
-router.post("/quotes/:quoteId/accept", validateParams(z.object({ quoteId: uuidSchema })), asyncHandler(async (req, res) => {
+router.post("/quotes/:quoteId/accept", managedOnly, validateParams(z.object({ quoteId: uuidSchema })), asyncHandler(async (req, res) => {
   res.json(await svc.acceptQuote(req.auth!.userId, req.params.quoteId));
 }));
 

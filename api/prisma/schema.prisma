@@ -22,6 +22,8 @@ enum Role {
   vendor
   reviewer
   super_admin
+  /// Mehflix team member who handles customer plans (managed marketplace).
+  coordinator
 
   @@map("role")
 }
@@ -82,11 +84,25 @@ enum PaymentKind {
   @@map("payment_kind")
 }
 
+/// How a package shows its price on a public profile.
+/// `quote` is legacy (migrated to `on_request`) and is no longer accepted by the API.
 enum PricingMode {
   fixed
   quote
+  starting_from
+  range
+  on_request
 
   @@map("pricing_mode")
+}
+
+enum PriceUnit {
+  per_event
+  per_head
+  per_dish
+  per_day
+
+  @@map("price_unit")
 }
 
 enum VendorDocKind {
@@ -231,6 +247,39 @@ enum SubscriptionStatus {
   @@map("subscription_status")
 }
 
+/// Managed marketplace: the customer's plan as it moves through the Mehflix team.
+enum PlanStatus {
+  submitted
+  in_review
+  proposal_sent
+  negotiating
+  accepted
+  booked
+  completed
+  cancelled
+
+  @@map("plan_status")
+}
+
+enum PlanItemVendorStatus {
+  pending
+  confirmed
+  declined
+  replaced
+
+  @@map("plan_item_vendor_status")
+}
+
+enum ProposalStatus {
+  sent
+  countered
+  accepted
+  expired
+  superseded
+
+  @@map("proposal_status")
+}
+
 enum CompanyMemberRole {
   owner
   admin
@@ -283,6 +332,11 @@ model User {
   companyMemberships      CompanyMember[]
   quoteRequests           QuoteRequest[]       @relation("CustomerQuoteRequests")
   checklistItemsCompleted EventChecklistItem[] @relation("ChecklistCompletedBy")
+  plans                   PlanRequest[]        @relation("CustomerPlans")
+  coordinatedPlans        PlanRequest[]        @relation("CoordinatedPlans")
+  managedPlans            PlanRequest[]        @relation("ManagedPlans")
+  planMessages            PlanMessage[]
+  platformReviews         PlatformReview[]
 
   @@index([status])
   @@map("users")
@@ -355,6 +409,7 @@ model VendorCategory {
   fieldDefinitions     CategoryFieldDefinition[]
   vendors              Vendor[]
   eventTypeSuggestions EventTypeCategorySuggestion[]
+  planItems            PlanItem[]
 
   @@map("vendor_categories")
 }
@@ -492,6 +547,7 @@ model Vendor {
   conversations      Conversation[]
   shortlists         EventShortlist[]
   quoteInvites       QuoteRequestVendor[]
+  planItems          PlanItem[]
 
   @@index([categoryId, verificationStatus, trustTier])
   @@index([cityId])
@@ -558,27 +614,31 @@ model VendorMedia {
 }
 
 model Package {
-  id          String      @id @default(uuid()) @db.Uuid
-  vendorId    String      @db.Uuid
-  subtypeId   String?     @db.Uuid
-  name        String
-  description String?
-  pricingMode PricingMode @default(fixed)
-  priceAmount BigInt?
-  currency    String      @default("PKR") @db.Char(3)
-  capacity    Int?
-  minGuests   Int?
-  maxGuests   Int?
-  isActive    Boolean     @default(true)
-  deletedAt   DateTime?
-  createdAt   DateTime    @default(now())
-  updatedAt   DateTime    @updatedAt
+  id             String      @id @default(uuid()) @db.Uuid
+  vendorId       String      @db.Uuid
+  subtypeId      String?     @db.Uuid
+  name           String
+  description    String?
+  pricingMode    PricingMode @default(fixed)
+  priceAmount    BigInt?
+  /// Upper bound for `range` pricing (e.g. catering per head).
+  priceMaxAmount BigInt?
+  priceUnit      PriceUnit   @default(per_event)
+  currency       String      @default("PKR") @db.Char(3)
+  capacity       Int?
+  minGuests      Int?
+  maxGuests      Int?
+  isActive       Boolean     @default(true)
+  deletedAt      DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
 
   vendor     Vendor             @relation(fields: [vendorId], references: [id], onDelete: Cascade)
   priceRules PackagePriceRule[]
   bookings   Booking[]
   shortlists EventShortlist[]
   inquiries  Inquiry[]
+  planItems  PlanItem[]
 
   @@index([vendorId, isActive])
   @@map("packages")
@@ -721,6 +781,7 @@ model Event {
   city           City?                @relation(fields: [cityId], references: [id])
   sessions       EventSession[]
   checklistItems EventChecklistItem[]
+  plan           PlanRequest?
 
   @@index([customerUserId])
   @@index([companyId])
@@ -750,6 +811,7 @@ model EventSession {
   inquiries     Inquiry[]
   bookings      Booking[]
   conversations Conversation[]
+  planItems     PlanItem[]
 
   @@index([eventId])
   @@map("event_sessions")
@@ -899,6 +961,8 @@ model Booking {
   eventSessionId String        @db.Uuid
   packageId      String?       @db.Uuid
   quoteId        String?       @db.Uuid
+  /// Set when the Mehflix team booked this vendor for a customer plan.
+  planItemId     String?       @db.Uuid
   startAt        DateTime
   endAt          DateTime
   timezone       String        @default("Asia/Karachi")
@@ -916,6 +980,7 @@ model Booking {
   eventSession  EventSession        @relation(fields: [eventSessionId], references: [id])
   package       Package?            @relation(fields: [packageId], references: [id])
   quote         Quote?              @relation(fields: [quoteId], references: [id])
+  planItem      PlanItem?           @relation(fields: [planItemId], references: [id])
   stateEvents   BookingStateEvent[]
   payments      Payment[]
   review        Review?
@@ -925,6 +990,7 @@ model Booking {
 
   @@index([customerUserId])
   @@index([vendorId, status, startAt])
+  @@index([planItemId])
   @@map("bookings")
 }
 
@@ -948,9 +1014,11 @@ model BookingStateEvent {
 // Payments and ledger
 // ---------------------------------------------------------------------------
 
+/// A payment belongs to exactly one booking OR one plan (CHECK in migration).
 model Payment {
   id             String        @id @default(uuid()) @db.Uuid
-  bookingId      String        @db.Uuid
+  bookingId      String?       @db.Uuid
+  planRequestId  String?       @db.Uuid
   provider       String        @default("stub")
   providerRef    String?       @unique
   kind           PaymentKind
@@ -962,36 +1030,42 @@ model Payment {
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
 
-  booking       Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  booking       Booking?      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  plan          PlanRequest?  @relation(fields: [planRequestId], references: [id], onDelete: Cascade)
   ledgerEntries LedgerEntry[]
   refunds       Refund[]
 
   @@index([bookingId])
+  @@index([planRequestId])
   @@map("payments")
 }
 
 model LedgerEntry {
-  id        String          @id @default(uuid()) @db.Uuid
-  paymentId String?         @db.Uuid
-  bookingId String          @db.Uuid
-  account   String
-  direction LedgerDirection
-  amount    BigInt
-  currency  String          @default("PKR") @db.Char(3)
-  entryAt   DateTime        @default(now())
-  createdAt DateTime        @default(now())
+  id            String          @id @default(uuid()) @db.Uuid
+  paymentId     String?         @db.Uuid
+  bookingId     String?         @db.Uuid
+  planRequestId String?         @db.Uuid
+  account       String
+  direction     LedgerDirection
+  amount        BigInt
+  currency      String          @default("PKR") @db.Char(3)
+  entryAt       DateTime        @default(now())
+  createdAt     DateTime        @default(now())
 
-  payment Payment? @relation(fields: [paymentId], references: [id])
-  booking Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  payment Payment?     @relation(fields: [paymentId], references: [id])
+  booking Booking?     @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  plan    PlanRequest? @relation(fields: [planRequestId], references: [id], onDelete: Cascade)
 
   @@index([bookingId])
+  @@index([planRequestId])
   @@map("ledger_entries")
 }
 
 model Refund {
   id             String        @id @default(uuid()) @db.Uuid
   paymentId      String        @db.Uuid
-  bookingId      String        @db.Uuid
+  bookingId      String?       @db.Uuid
+  planRequestId  String?       @db.Uuid
   amount         BigInt
   currency       String        @default("PKR") @db.Char(3)
   status         PaymentStatus @default(pending)
@@ -999,8 +1073,9 @@ model Refund {
   idempotencyKey String?       @unique
   createdAt      DateTime      @default(now())
 
-  payment Payment @relation(fields: [paymentId], references: [id])
-  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  payment Payment      @relation(fields: [paymentId], references: [id])
+  booking Booking?     @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  plan    PlanRequest? @relation(fields: [planRequestId], references: [id], onDelete: Cascade)
 
   @@index([paymentId])
   @@map("refunds")
@@ -1188,4 +1263,175 @@ model RefundRule {
   updatedAt      DateTime @updatedAt
 
   @@map("refund_rules")
+}
+
+// ---------------------------------------------------------------------------
+// Managed marketplace: customer plans handled by the Mehflix team
+// The customer never deals with vendors directly. Vendor cost lives only in
+// plan_item_costs (team-only); customers see Mehflix prices (proposal lines).
+// ---------------------------------------------------------------------------
+
+model PlanRequest {
+  id                    String     @id @default(uuid()) @db.Uuid
+  eventId               String     @unique @db.Uuid
+  customerUserId        String     @db.Uuid
+  status                PlanStatus @default(submitted)
+  assignedCoordinatorId String?    @db.Uuid
+  eventManagerUserId    String?    @db.Uuid
+  customerNotes         String?
+  idempotencyKey        String?
+  submittedAt           DateTime   @default(now())
+  bookedAt              DateTime?
+  completedAt           DateTime?
+  cancelledAt           DateTime?
+  cancelReason          String?
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  event          Event             @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  customer       User              @relation("CustomerPlans", fields: [customerUserId], references: [id])
+  coordinator    User?             @relation("CoordinatedPlans", fields: [assignedCoordinatorId], references: [id])
+  eventManager   User?             @relation("ManagedPlans", fields: [eventManagerUserId], references: [id])
+  items          PlanItem[]
+  proposals      Proposal[]
+  messages       PlanMessage[]
+  statusEvents   PlanStatusEvent[]
+  payments       Payment[]
+  ledgerEntries  LedgerEntry[]
+  refunds        Refund[]
+  platformReview PlatformReview?
+
+  @@unique([customerUserId, idempotencyKey])
+  @@index([status, submittedAt])
+  @@index([assignedCoordinatorId])
+  @@map("plan_requests")
+}
+
+model PlanItem {
+  id             String               @id @default(uuid()) @db.Uuid
+  planRequestId  String               @db.Uuid
+  vendorId       String               @db.Uuid
+  packageId      String?              @db.Uuid
+  categoryId     String               @db.Uuid
+  eventSessionId String?              @db.Uuid
+  customerNotes  String?
+  vendorStatus   PlanItemVendorStatus @default(pending)
+  /// Set when the team proposes this vendor instead of one that declined.
+  replacesItemId String?              @db.Uuid
+  addedByTeam    Boolean              @default(false)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  plan          PlanRequest    @relation(fields: [planRequestId], references: [id], onDelete: Cascade)
+  vendor        Vendor         @relation(fields: [vendorId], references: [id])
+  package       Package?       @relation(fields: [packageId], references: [id])
+  category      VendorCategory @relation(fields: [categoryId], references: [id])
+  eventSession  EventSession?  @relation(fields: [eventSessionId], references: [id])
+  replaces      PlanItem?      @relation("PlanItemReplacement", fields: [replacesItemId], references: [id])
+  replacedBy    PlanItem[]     @relation("PlanItemReplacement")
+  cost          PlanItemCost?
+  proposalLines ProposalLine[]
+  bookings      Booking[]
+
+  @@index([planRequestId])
+  @@index([vendorId])
+  @@map("plan_items")
+}
+
+/// Team-only: what the vendor charges Mehflix. Never exposed to customers.
+model PlanItemCost {
+  planItemId      String   @id @db.Uuid
+  vendorCostMinor BigInt
+  currency        String   @default("PKR") @db.Char(3)
+  notes           String?
+  updatedByUserId String?  @db.Uuid
+  updatedAt       DateTime @updatedAt
+
+  planItem PlanItem @relation(fields: [planItemId], references: [id], onDelete: Cascade)
+
+  @@map("plan_item_costs")
+}
+
+model Proposal {
+  id                 String         @id @default(uuid()) @db.Uuid
+  planRequestId      String         @db.Uuid
+  version            Int
+  status             ProposalStatus @default(sent)
+  totalMinor         BigInt
+  currency           String         @default("PKR") @db.Char(3)
+  validUntil         DateTime?
+  message            String?
+  createdByUserId    String?        @db.Uuid
+  counterAmountMinor BigInt?
+  counterMessage     String?
+  counteredAt        DateTime?
+  acceptedAt         DateTime?
+  createdAt          DateTime       @default(now())
+
+  plan  PlanRequest    @relation(fields: [planRequestId], references: [id], onDelete: Cascade)
+  lines ProposalLine[]
+
+  @@unique([planRequestId, version])
+  @@map("proposals")
+}
+
+model ProposalLine {
+  id         String  @id @default(uuid()) @db.Uuid
+  proposalId String  @db.Uuid
+  planItemId String  @db.Uuid
+  priceMinor BigInt
+  label      String?
+
+  proposal Proposal @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  planItem PlanItem @relation(fields: [planItemId], references: [id], onDelete: Cascade)
+
+  @@unique([proposalId, planItemId])
+  @@map("proposal_lines")
+}
+
+/// Customer <-> Mehflix team chat for one plan. Vendors never take part.
+model PlanMessage {
+  id            String   @id @default(uuid()) @db.Uuid
+  planRequestId String   @db.Uuid
+  authorUserId  String   @db.Uuid
+  fromTeam      Boolean  @default(false)
+  body          String
+  createdAt     DateTime @default(now())
+
+  plan   PlanRequest @relation(fields: [planRequestId], references: [id], onDelete: Cascade)
+  author User        @relation(fields: [authorUserId], references: [id])
+
+  @@index([planRequestId, createdAt])
+  @@map("plan_messages")
+}
+
+model PlanStatusEvent {
+  id            String      @id @default(uuid()) @db.Uuid
+  planRequestId String      @db.Uuid
+  fromStatus    PlanStatus?
+  toStatus      PlanStatus
+  actorUserId   String?     @db.Uuid
+  reason        String?
+  createdAt     DateTime    @default(now())
+
+  plan PlanRequest @relation(fields: [planRequestId], references: [id], onDelete: Cascade)
+
+  @@index([planRequestId, createdAt])
+  @@map("plan_status_events")
+}
+
+/// "Rate Mehflix": one review of the service per completed plan.
+model PlatformReview {
+  id               String           @id @default(uuid()) @db.Uuid
+  planRequestId    String           @unique @db.Uuid
+  customerUserId   String           @db.Uuid
+  rating           Int
+  text             String?
+  moderationStatus ModerationStatus @default(pending)
+  createdAt        DateTime         @default(now())
+
+  plan     PlanRequest @relation(fields: [planRequestId], references: [id], onDelete: Cascade)
+  customer User        @relation(fields: [customerUserId], references: [id])
+
+  @@map("platform_reviews")
 }

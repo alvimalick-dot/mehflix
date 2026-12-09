@@ -47,6 +47,9 @@ async function main(): Promise<void> {
   // -------------------------------------------------------------------------
   const adminId = await upsertAccount("admin@mehflix.pk", "Mehflix Admin", Role.super_admin);
   await upsertAccount("reviewer@mehflix.pk", "Mehflix Reviewer", Role.reviewer);
+  // Mehflix team member who handles customer plans and runs events.
+  const coordinatorId = await upsertAccount("coordinator@mehflix.pk", "Ayesha (Mehflix team)", Role.coordinator);
+  await prisma.user.update({ where: { id: coordinatorId }, data: { phone: "+923001234567" } }).catch(() => undefined);
   const customerId = await upsertAccount("customer@mehflix.pk", "Demo Customer", Role.customer);
   const memberId = await upsertAccount("member@mehflix.pk", "Demo Team Member", Role.customer);
   const venueOwnerId = await upsertAccount("owner.venue@mehflix.pk", "Skyline Venues", Role.vendor);
@@ -88,22 +91,27 @@ async function main(): Promise<void> {
   // -------------------------------------------------------------------------
   // Vendor categories (launch: venues, sound & lights, stage & decor, catering)
   // -------------------------------------------------------------------------
+  // Mehflix covers every kind of event: all categories are launched.
+  // metadata.pricingModes: how a vendor in this category may show its price.
+  //   starting_from = "From PKR X" (e.g. a venue, place only)
+  //   range         = "PKR X – Y per head/dish" (e.g. catering)
+  //   on_request    = "Priced by our team" (e.g. decor)
   const categorySeed = [
-    { slug: "venues", name: "Venues", icon: "building", launch: true, sort: 1 },
-    { slug: "sound_lights", name: "Sound & Lights", icon: "speaker", launch: true, sort: 2 },
-    { slug: "stage_decor", name: "Stage & Decor", icon: "sparkles", launch: true, sort: 3 },
-    { slug: "catering", name: "Catering", icon: "utensils", launch: true, sort: 4 },
-    { slug: "entertainers", name: "Entertainers", icon: "music", launch: false, sort: 5 },
-    { slug: "photo_video", name: "Photo & Video", icon: "camera", launch: false, sort: 6 },
-    { slug: "security_staffing", name: "Security & Staffing", icon: "shield", launch: false, sort: 7 },
-    { slug: "rentals", name: "Rentals", icon: "package", launch: false, sort: 8 },
+    { slug: "venues", name: "Venues", icon: "building", launch: true, sort: 1, pricingModes: ["starting_from"] },
+    { slug: "catering", name: "Catering", icon: "utensils", launch: true, sort: 2, pricingModes: ["range"] },
+    { slug: "stage_decor", name: "Stage & Decor", icon: "sparkles", launch: true, sort: 3, pricingModes: ["on_request"] },
+    { slug: "sound_lights", name: "Sound & Lights", icon: "speaker", launch: true, sort: 4, pricingModes: ["starting_from", "on_request"] },
+    { slug: "photo_video", name: "Photo & Video", icon: "camera", launch: true, sort: 5, pricingModes: ["starting_from", "on_request"] },
+    { slug: "entertainers", name: "Entertainers", icon: "music", launch: true, sort: 6, pricingModes: ["starting_from", "on_request"] },
+    { slug: "security_staffing", name: "Security & Staffing", icon: "shield", launch: true, sort: 7, pricingModes: ["starting_from", "range", "on_request"] },
+    { slug: "rentals", name: "Rentals", icon: "package", launch: true, sort: 8, pricingModes: ["starting_from", "on_request"] },
   ] as const;
 
   const categories: Record<string, string> = {};
   for (const c of categorySeed) {
     const cat = await prisma.vendorCategory.upsert({
       where: { slug: c.slug },
-      update: { name: c.name, icon: c.icon, isLaunchEnabled: c.launch, sortOrder: c.sort },
+      update: { name: c.name, icon: c.icon, isLaunchEnabled: c.launch, sortOrder: c.sort, metadata: { pricingModes: [...c.pricingModes] } },
       create: {
         slug: c.slug,
         name: c.name,
@@ -111,6 +119,7 @@ async function main(): Promise<void> {
         isActive: true,
         isLaunchEnabled: c.launch,
         sortOrder: c.sort,
+        metadata: { pricingModes: [...c.pricingModes] },
       },
     });
     categories[c.slug] = cat.id;
@@ -176,69 +185,69 @@ async function main(): Promise<void> {
   // -------------------------------------------------------------------------
   // Event types (launch: corporate event, concert) + suggestions + checklists
   // -------------------------------------------------------------------------
+  // Every event type is launched. metadata.defaultSessions are the parts of the
+  // event a customer usually plans (each becomes an event session); start/end
+  // are local Asia/Karachi times used until the customer sets their own.
+  const R = EventTypeChecklistKind.requirement;
+  const P = EventTypeChecklistKind.permit;
+  const C = EventTypeChecklistKind.checklist;
+  const evening = { start: "18:00", end: "23:00" };
+  const daytime = { start: "09:00", end: "17:00" };
   const eventTypeSeed = [
     {
-      code: "corporate_event",
-      name: "Corporate Event",
-      description: "Conferences, launches, gala dinners and brand activations.",
-      icon: "briefcase",
-      launch: true,
-      sort: 1,
-      suggestions: ["venues", "sound_lights", "stage_decor", "catering"],
+      code: "wedding", name: "Wedding", description: "Mehndi, barat and walima celebrations.", icon: "heart", sort: 1,
+      sessions: [{ name: "Mehndi", ...evening }, { name: "Barat", ...evening }, { name: "Walima", ...evening }],
+      suggestions: ["venues", "catering", "stage_decor", "photo_video", "sound_lights", "entertainers"],
       checklist: [
-        { kind: EventTypeChecklistKind.requirement, label: "Confirm venue capacity and layout", isRequired: true },
-        { kind: EventTypeChecklistKind.requirement, label: "Finalize AV and staging requirements", isRequired: true },
-        { kind: EventTypeChecklistKind.checklist, label: "Collect guest list and seating plan", isRequired: false },
+        { kind: C, label: "Confirm dates for each function", isRequired: true },
+        { kind: R, label: "Finalise guest count per function", isRequired: true },
+        { kind: C, label: "Choose decor theme and stage", isRequired: false },
       ],
     },
     {
-      code: "concert",
-      name: "Concert",
-      description: "Live music events requiring staged production and crowd safety.",
-      icon: "music",
-      launch: true,
-      sort: 2,
+      code: "birthday", name: "Birthday", description: "Birthday parties for kids and adults.", icon: "cake", sort: 2,
+      sessions: [{ name: "Party", start: "17:00", end: "22:00" }],
+      suggestions: ["venues", "catering", "stage_decor", "entertainers", "photo_video"],
+      checklist: [{ kind: C, label: "Confirm guest count", isRequired: true }, { kind: C, label: "Cake and theme", isRequired: false }],
+    },
+    {
+      code: "private_party", name: "Private Party", description: "Engagements, anniversaries, dholki and family gatherings.", icon: "party", sort: 3,
+      sessions: [{ name: "Party", ...evening }],
+      suggestions: ["venues", "catering", "stage_decor", "sound_lights", "photo_video"],
+      checklist: [{ kind: C, label: "Confirm guest count", isRequired: true }],
+    },
+    {
+      code: "corporate_event", name: "Corporate Event", description: "Conferences, launches, gala dinners and brand activations.", icon: "briefcase", sort: 4,
+      sessions: [{ name: "Main event", ...daytime }],
+      suggestions: ["venues", "catering", "sound_lights", "stage_decor", "photo_video"],
+      checklist: [
+        { kind: R, label: "Confirm venue capacity and layout", isRequired: true },
+        { kind: R, label: "Finalise AV and staging requirements", isRequired: true },
+        { kind: C, label: "Collect guest list and seating plan", isRequired: false },
+      ],
+    },
+    {
+      code: "concert", name: "Concert", description: "Live music events with staged production and crowd safety.", icon: "music", sort: 5,
+      sessions: [{ name: "Sound check", start: "14:00", end: "18:00" }, { name: "Show", start: "19:00", end: "23:30" }],
+      suggestions: ["venues", "sound_lights", "stage_decor", "security_staffing", "catering"],
+      checklist: [
+        { kind: P, label: "NOC from local administration", isRequired: true },
+        { kind: R, label: "Crowd security plan and staffing", isRequired: true },
+        { kind: R, label: "Sound limit compliance (dB)", isRequired: true },
+        { kind: C, label: "Emergency and medical plan", isRequired: true },
+      ],
+    },
+    {
+      code: "university_event", name: "University Event", description: "Society events, fests, convocations and farewells.", icon: "graduation-cap", sort: 6,
+      sessions: [{ name: "Event", ...daytime }],
       suggestions: ["venues", "sound_lights", "stage_decor", "catering", "security_staffing"],
-      checklist: [
-        { kind: EventTypeChecklistKind.permit, label: "NOC from local administration", isRequired: true },
-        { kind: EventTypeChecklistKind.requirement, label: "Crowd security plan and staffing", isRequired: true },
-        { kind: EventTypeChecklistKind.requirement, label: "Sound limit compliance (dB)", isRequired: true },
-        { kind: EventTypeChecklistKind.checklist, label: "Stage and rigging plan", isRequired: true },
-        { kind: EventTypeChecklistKind.checklist, label: "Emergency and medical plan", isRequired: true },
-      ],
+      checklist: [{ kind: P, label: "Campus permission", isRequired: true }],
     },
     {
-      code: "wedding",
-      name: "Wedding",
-      description: "Mehndi, barat and walima celebrations.",
-      icon: "heart",
-      launch: false,
-      sort: 3,
-      suggestions: ["venues", "stage_decor", "catering", "sound_lights", "photo_video"],
-      checklist: [
-        { kind: EventTypeChecklistKind.checklist, label: "Confirm session dates and venues", isRequired: true },
-        { kind: EventTypeChecklistKind.requirement, label: "Book decor and catering", isRequired: true },
-      ],
-    },
-    {
-      code: "private_party",
-      name: "Private Party",
-      description: "Birthdays, anniversaries and private gatherings.",
-      icon: "cake",
-      launch: false,
-      sort: 4,
+      code: "religious_gathering", name: "Religious Gathering", description: "Milad, dars, Quran khwani and iftar dinners.", icon: "moon", sort: 7,
+      sessions: [{ name: "Gathering", start: "19:00", end: "22:00" }],
       suggestions: ["venues", "catering", "sound_lights", "stage_decor"],
-      checklist: [],
-    },
-    {
-      code: "university_event",
-      name: "University Event",
-      description: "Student society events, fests and graduations.",
-      icon: "graduation-cap",
-      launch: false,
-      sort: 5,
-      suggestions: ["venues", "sound_lights", "stage_decor", "catering"],
-      checklist: [],
+      checklist: [{ kind: C, label: "Separate seating arrangements if needed", isRequired: false }],
     },
   ] as const;
 
@@ -249,8 +258,10 @@ async function main(): Promise<void> {
         name: et.name,
         description: et.description,
         icon: et.icon,
-        isLaunchEnabled: et.launch,
+        isActive: true,
+        isLaunchEnabled: true,
         sortOrder: et.sort,
+        metadata: { defaultSessions: et.sessions.map((x) => ({ ...x })) },
       },
       create: {
         code: et.code,
@@ -258,8 +269,9 @@ async function main(): Promise<void> {
         description: et.description,
         icon: et.icon,
         isActive: true,
-        isLaunchEnabled: et.launch,
+        isLaunchEnabled: true,
         sortOrder: et.sort,
+        metadata: { defaultSessions: et.sessions.map((x) => ({ ...x })) },
       },
     });
 
@@ -346,6 +358,20 @@ async function main(): Promise<void> {
     { code: "cancel_after_24h", label: "Cancel under 24h (no refund)", trigger: "cancel_after_24h", refundPercent: 0 },
     { code: "vendor_cancelled", label: "Vendor cancellation (full refund)", trigger: "vendor_cancelled", refundPercent: 100 },
   ];
+
+  // Managed plans: refund of the booking amount by notice before the first event day.
+  const planRefundSeed = [
+    { code: "plan_cancel_30_days", label: "30+ days before: full refund of the booking amount", refundPercent: 100, minHoursBefore: 30 * 24 },
+    { code: "plan_cancel_7_days", label: "7–30 days before: 50% of the booking amount refunded", refundPercent: 50, minHoursBefore: 7 * 24 },
+    { code: "plan_cancel_late", label: "Under 7 days before: booking amount is not refunded", refundPercent: 0, minHoursBefore: 0 },
+  ];
+  for (const r of planRefundSeed) {
+    await prisma.refundRule.upsert({
+      where: { code: r.code },
+      update: { label: r.label, trigger: "plan_cancel", refundPercent: r.refundPercent, metadata: { minHoursBefore: r.minHoursBefore }, isActive: true },
+      create: { code: r.code, label: r.label, trigger: "plan_cancel", refundPercent: r.refundPercent, metadata: { minHoursBefore: r.minHoursBefore }, isActive: true },
+    });
+  }
 
   for (const r of refundSeed) {
     await prisma.refundRule.upsert({
@@ -559,8 +585,8 @@ async function main(): Promise<void> {
   console.log("  accounts: admin@mehflix.pk, reviewer@mehflix.pk, customer@mehflix.pk, member@mehflix.pk");
   console.log("  vendors : skyline-grand-hall, pulse-sound-lights, royal-stage-decor, spice-route-catering");
   console.log("  cities  : islamabad, rawalpindi (launch)");
-  console.log("  launch categories: venues, sound_lights, stage_decor, catering");
-  console.log("  launch event types: corporate_event, concert");
+  console.log("  launch categories: " + categorySeed.map((c) => c.slug).join(", "));
+  console.log("  launch event types: " + eventTypeSeed.map((e) => e.code).join(", "));
 }
 
 main()

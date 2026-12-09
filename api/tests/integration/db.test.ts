@@ -1,3 +1,5 @@
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -11,6 +13,14 @@ type PrismaClientLike = {
 
 const SENSITIVE_TABLES = [
   "bookings",
+  "plan_requests",
+  "plan_items",
+  "plan_item_costs",
+  "proposals",
+  "proposal_lines",
+  "plan_messages",
+  "plan_status_events",
+  "platform_reviews",
   "conversations",
   "disputes",
   "messages",
@@ -54,7 +64,12 @@ test("database: migrations are applied", { skip: !enabled ? reason : false }, as
     WHERE finished_at IS NOT NULL
   `) as Array<{ migration_name: string }>;
   const applied = rows.map((row) => row.migration_name).sort();
-  assert.deepEqual(applied, ["20261209001437_init", "20261209001500_security"]);
+  const onDisk = readdirSync(join(__dirname, "../../prisma/migrations"), { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .sort();
+  assert.ok(applied.includes("20261209001437_init") && applied.includes("20261209001500_security"));
+  assert.deepEqual(applied, onDisk, "every migration on disk is applied");
 });
 
 test("database: bookings no-overlap exclusion constraint exists", { skip: !enabled ? reason : false }, async () => {
@@ -73,7 +88,7 @@ test("database: RLS is enabled on sensitive tables", { skip: !enabled ? reason :
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public'
-      AND c.relname IN ('users','vendors','bookings','messages','conversations','reviews','disputes','payments')
+      AND c.relname = ANY(${[...SENSITIVE_TABLES]})
   `) as Array<{ relname: string; relrowsecurity: boolean }>;
   assert.deepEqual(
     rows.map((row) => row.relname).sort(),

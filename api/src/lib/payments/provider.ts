@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 export type ChargeStatus = "succeeded" | "failed" | "pending";
 
 export interface ChargeInput {
-  bookingId: string;
+  /** What is being paid for, e.g. a booking id or `plan_<id>`; becomes part of the provider reference. */
+  reference: string;
   amount: bigint;
   currency: string;
   kind: string;
@@ -25,10 +26,10 @@ export interface PaymentProvider {
 // gateway (Stripe/Adyen/local PSP) plugs in here behind the same interface.
 const stubProvider: PaymentProvider = {
   name: "stub",
-  async charge({ bookingId }) {
+  async charge({ reference }) {
     return {
       provider: "stub",
-      providerRef: `stub_${bookingId}_${randomUUID().slice(0, 8)}`,
+      providerRef: `stub_${reference}_${randomUUID().slice(0, 8)}`,
       status: "succeeded",
     };
   },

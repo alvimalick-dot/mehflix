@@ -13,6 +13,7 @@ const bookingInclude = {
   quote: { include: { items: true } },
   stateEvents: { orderBy: { createdAt: "desc" as const }, take: 10 },
   payments: { orderBy: { createdAt: "desc" as const } },
+  planItem: { select: { planRequestId: true, cost: { select: { vendorCostMinor: true } } } },
 } satisfies Prisma.BookingInclude;
 
 type BookingFull = Prisma.BookingGetPayload<{ include: typeof bookingInclude }>;
@@ -58,22 +59,33 @@ async function getDepositAmount(agreedAmount: number): Promise<bigint> {
   return BigInt(Math.round((agreedAmount * pct) / 100));
 }
 
-function serialize(b: BookingFull) {
+/**
+ * Who is looking decides what money they see. For bookings the Mehflix team made
+ * from a customer plan, the vendor sees only their own cost (never the customer
+ * price or Mehflix's margin) and the customer sees the Mehflix price.
+ */
+type BookingView = "customer" | "vendor";
+
+function serialize(b: BookingFull, view: BookingView) {
+  const managed = b.planItemId !== null;
+  const amount = managed && view === "vendor" ? (b.planItem?.cost?.vendorCostMinor ?? null) : b.agreedAmount;
   return {
     id: b.id,
     status: b.status,
+    managedByMehflix: managed,
+    planId: view === "customer" ? (b.planItem?.planRequestId ?? null) : null,
     startAt: b.startAt,
     endAt: b.endAt,
     timezone: b.timezone,
-    agreedAmount: b.agreedAmount.toString(),
+    agreedAmount: amount === null ? null : amount.toString(),
     depositAmount: b.depositAmount.toString(),
     currency: b.currency,
     vendor: { id: b.vendor.id, businessName: b.vendor.businessName, slug: b.vendor.slug, category: b.vendor.category.name, city: b.vendor.city.name },
     eventSession: { id: b.eventSession.id, name: b.eventSession.name, startsAt: b.eventSession.startsAt },
     package: b.package ? { id: b.package.id, name: b.package.name } : null,
-    quote: b.quote ? { id: b.quote.id, subtotalAmount: b.quote.subtotalAmount.toString(), items: b.quote.items } : null,
-    stateEvents: b.stateEvents,
-    payments: b.payments.map((p) => ({ id: p.id, kind: p.kind, amount: p.amount.toString(), status: p.status, createdAt: p.createdAt })),
+    quote: !managed && b.quote ? { id: b.quote.id, subtotalAmount: b.quote.subtotalAmount.toString(), items: b.quote.items } : null,
+    stateEvents: b.stateEvents.map((e) => ({ id: e.id, fromStatus: e.fromStatus, toStatus: e.toStatus, reason: e.reason, createdAt: e.createdAt })),
+    payments: managed && view === "vendor" ? [] : b.payments.map((p) => ({ id: p.id, kind: p.kind, amount: p.amount.toString(), status: p.status, createdAt: p.createdAt })),
     createdAt: b.createdAt,
   };
 }
@@ -88,7 +100,7 @@ export async function listBookings(userId: string, role: "customer" | "vendor") 
     include: bookingInclude,
     orderBy: { createdAt: "desc" },
   });
-  return bookings.map(serialize);
+  return bookings.map((b) => serialize(b, role));
 }
 
 export async function getBooking(userId: string, bookingId: string) {
@@ -97,7 +109,7 @@ export async function getBooking(userId: string, bookingId: string) {
   const isCustomer = booking.customerUserId === userId;
   const isVendor = booking.vendor.ownerUserId === userId;
   if (!isCustomer && !isVendor) throw new ForbiddenError();
-  return serialize(booking);
+  return serialize(booking, isCustomer ? "customer" : "vendor");
 }
 
 export async function createBooking(userId: string, input: {
@@ -111,7 +123,7 @@ export async function createBooking(userId: string, input: {
     });
     if (existing?.resourceId) {
       const b = await prisma.booking.findUnique({ where: { id: existing.resourceId }, include: bookingInclude });
-      if (b) return serialize(b);
+      if (b) return serialize(b, "customer");
     }
   }
 
@@ -167,7 +179,7 @@ export async function createBooking(userId: string, input: {
   await notify({ userId, type: "booking.requested", payload: { bookingId: booking.id } });
   await notify({ userId: vendor.ownerUserId, type: "booking.new_request", payload: { bookingId: booking.id } });
 
-  return serialize(booking);
+  return serialize(booking, "customer");
 }
 
 export async function transitionBooking(userId: string, bookingId: string, toStatus: string, reason?: string) {
@@ -177,6 +189,10 @@ export async function transitionBooking(userId: string, bookingId: string, toSta
   const isCustomer = booking.customerUserId === userId;
   const isVendor = booking.vendor.ownerUserId === userId;
   if (!isCustomer && !isVendor) throw new ForbiddenError();
+  if (booking.planItemId) {
+    // Managed bookings change only through the plan (customer) or the Mehflix team.
+    throw new ForbiddenError("This booking is managed by the Mehflix team. Contact your event manager.");
+  }
 
   const from = booking.status;
   const to = toStatus as typeof from;
@@ -215,7 +231,7 @@ export async function transitionBooking(userId: string, bookingId: string, toSta
   await notify({ userId: notifyUserId, type: `booking.${to}`, payload: { bookingId } });
 
   const updated = await prisma.booking.findUnique({ where: { id: bookingId }, include: bookingInclude });
-  return serialize(updated!);
+  return serialize(updated!, isCustomer ? "customer" : "vendor");
 }
 
 // Quote requests
@@ -417,7 +433,7 @@ export async function acceptQuote(userId: string, quoteId: string) {
       where: { quoteId, deletedAt: null },
       include: bookingInclude,
     });
-    if (existing) return serialize(existing);
+    if (existing) return serialize(existing, "customer");
   }
 
   if (quote.status !== "sent") throw new UnprocessableError("Quote is no longer available.");
@@ -457,5 +473,5 @@ export async function acceptQuote(userId: string, quoteId: string) {
   }
 
   await notify({ userId, type: "booking.created_from_quote", payload: { bookingId: booking.id } });
-  return serialize(booking);
+  return serialize(booking, "customer");
 }

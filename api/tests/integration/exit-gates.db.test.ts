@@ -653,7 +653,7 @@ describe("exit gate: payment provider seam", { skip: !enabled ? reason : false }
   test("the stub provider returns a deterministic succeeded charge", async () => {
     const provider = getPaymentProvider();
     assert.equal(provider.name, "stub");
-    const charge = await provider.charge({ bookingId: "booking-x", amount: 100n, currency: "PKR", kind: "deposit" });
+    const charge = await provider.charge({ reference: "booking-x", amount: 100n, currency: "PKR", kind: "deposit" });
     assert.equal(charge.status, "succeeded");
     assert.ok(charge.providerRef.startsWith("stub_booking-x_"));
   });

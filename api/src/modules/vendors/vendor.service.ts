@@ -2,7 +2,8 @@ import slugify from "slugify";
 import { prisma } from "../../config/prisma";
 import { supabaseAdmin } from "../../config/supabase";
 import { env } from "../../config/env";
-import { canTransition, VERIFICATION_TRANSITIONS } from "@mehflix/shared";
+import { canTransition, VERIFICATION_TRANSITIONS, packagePriceError } from "@mehflix/shared";
+import type { Prisma } from "@prisma/client";
 import {
   BadRequestError,
   ConflictError,
@@ -12,7 +13,7 @@ import {
 } from "../../lib/errors";
 import { notify } from "../../lib/notify";
 import { audit } from "../../lib/audit";
-import type { VendorDraftInput, VendorProfilePatch, DocumentUploadIntent } from "@mehflix/shared";
+import type { VendorDraftInput, VendorProfilePatch, DocumentUploadIntent, PackageCreate, PackageUpdate } from "@mehflix/shared";
 import {
   vendorPublicInclude,
   vendorPrivateInclude,
@@ -201,25 +202,68 @@ export async function submitForVerification(userId: string, vendorId: string) {
   return { submitted: true };
 }
 
+/** Statuses that hold a vendor's time (same as the bookings_no_overlap constraint). */
+const BUSY_BOOKING_STATUSES = ["accepted", "paid", "completed"] as const;
+const PKT_OFFSET_MS = 5 * 3_600_000; // Asia/Karachi is UTC+5 all year (no DST)
+
+/** [start, end) of a calendar day in Asia/Karachi, as UTC instants. */
+export function pktDayRange(isoDate: string): { start: Date; end: Date } {
+  const start = new Date(Date.parse(`${isoDate}T00:00:00Z`) - PKT_OFFSET_MS);
+  return { start, end: new Date(start.getTime() + 24 * 3_600_000) };
+}
+
+/** Vendor has a blackout or a booking that holds time somewhere in [start, end). */
+function busyBetween(start: Date, end: Date): Prisma.VendorWhereInput {
+  return {
+    OR: [
+      { availability: { some: { kind: "blackout", startAt: { lt: end }, endAt: { gt: start } } } },
+      { bookings: { some: { status: { in: [...BUSY_BOOKING_STATUSES] }, deletedAt: null, startAt: { lt: end }, endAt: { gt: start } } } },
+    ],
+  };
+}
+
 export async function listVendors(query: {
   category?: string; city?: string; subtype?: string; q?: string;
   minRating?: number; guests?: number; budgetMinMinor?: number; budgetMaxMinor?: number;
   sort?: string; page: number; pageSize: number;
+  eventType?: string; date?: string; categories?: string[];
 }) {
-  const where = {
-    verificationStatus: "approved" as const,
-    suspendedAt: null,
-    deletedAt: null,
-    ...(query.category && { category: { slug: query.category } }),
-    ...(query.city && { city: { slug: query.city } }),
-    ...(query.subtype && { subtype: { slug: query.subtype } }),
-    ...(query.minRating && { ratingAvg: { gte: query.minRating } }),
-    ...(query.q && {
+  // Which categories: explicit category/categories win; otherwise the event type's suggestions.
+  let categorySlugs: string[] | undefined;
+  if (query.category) categorySlugs = [query.category];
+  else if (query.categories?.length) categorySlugs = query.categories;
+  else if (query.eventType) {
+    const et = await prisma.eventType.findFirst({
+      where: { code: query.eventType, isActive: true, isLaunchEnabled: true },
+      include: { categorySuggestions: { include: { category: { select: { slug: true } } } } },
+    });
+    categorySlugs = et ? et.categorySuggestions.map((s) => s.category.slug) : [];
+  }
+
+  const and: Prisma.VendorWhereInput[] = [];
+  if (query.date) {
+    const { start, end } = pktDayRange(query.date);
+    and.push({ NOT: busyBetween(start, end) });
+  }
+  if (query.q) {
+    and.push({
       OR: [
         { businessName: { contains: query.q, mode: "insensitive" as const } },
         { description: { contains: query.q, mode: "insensitive" as const } },
       ],
-    }),
+    });
+  }
+
+  const where: Prisma.VendorWhereInput = {
+    verificationStatus: "approved" as const,
+    suspendedAt: null,
+    deletedAt: null,
+    // Only launched categories and cities are visible to customers.
+    category: { isActive: true, isLaunchEnabled: true, ...(categorySlugs && { slug: { in: categorySlugs } }) },
+    city: { isActive: true, isLaunchEnabled: true, ...(query.city && { slug: query.city }) },
+    ...(query.subtype && { subtype: { slug: query.subtype } }),
+    ...(query.minRating && { ratingAvg: { gte: query.minRating } }),
+    ...(and.length > 0 && { AND: and }),
   };
 
   const orderBy =
@@ -243,22 +287,70 @@ export async function listVendors(query: {
   return { total, page: query.page, pageSize: query.pageSize, data: vendors.map(toPublicVendor) };
 }
 
+/**
+ * Public month calendar for a vendor profile: which days are busy. Reveals no
+ * booking or customer details — only "busy" per Asia/Karachi day.
+ */
+export async function getVendorCalendar(slug: string, month: string) {
+  const vendor = await prisma.vendor.findUnique({ where: { slug }, select: { id: true, verificationStatus: true, suspendedAt: true, deletedAt: true } });
+  if (!vendor || vendor.deletedAt || vendor.verificationStatus !== "approved" || vendor.suspendedAt) {
+    throw new NotFoundError("Vendor not found.");
+  }
+  const [y, m] = month.split("-").map(Number) as [number, number];
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const first = `${month}-01`;
+  const { start } = pktDayRange(first);
+  const end = new Date(start.getTime() + daysInMonth * 24 * 3_600_000);
+
+  const [blocks, bookings] = await Promise.all([
+    prisma.availability.findMany({
+      where: { vendorId: vendor.id, kind: "blackout", startAt: { lt: end }, endAt: { gt: start } },
+      select: { startAt: true, endAt: true },
+    }),
+    prisma.booking.findMany({
+      where: { vendorId: vendor.id, status: { in: [...BUSY_BOOKING_STATUSES] }, deletedAt: null, startAt: { lt: end }, endAt: { gt: start } },
+      select: { startAt: true, endAt: true },
+    }),
+  ]);
+
+  const busy = new Set<string>();
+  for (const r of [...blocks, ...bookings]) {
+    for (let d = 1; d <= daysInMonth; d++) {
+      const day = `${month}-${String(d).padStart(2, "0")}`;
+      const range = pktDayRange(day);
+      if (r.startAt < range.end && r.endAt > range.start) busy.add(day);
+    }
+  }
+  return { month, timezone: "Asia/Karachi", busyDays: [...busy].sort() };
+}
+
+/** Pricing modes a category allows (category.metadata.pricingModes); all modes if unset. */
+async function assertPricingAllowed(categoryId: string, mode: string) {
+  const cat = await prisma.vendorCategory.findUnique({ where: { id: categoryId }, select: { metadata: true, name: true } });
+  const meta = cat?.metadata && typeof cat.metadata === "object" && !Array.isArray(cat.metadata) ? (cat.metadata as Record<string, unknown>) : {};
+  const allowed = Array.isArray(meta.pricingModes) ? (meta.pricingModes as string[]) : null;
+  if (allowed && !allowed.includes(mode) && mode !== "fixed") {
+    throw new BadRequestError(`${cat?.name ?? "This category"} packages can use: ${allowed.join(", ")}.`);
+  }
+}
+
 // Packages
-export async function createPackage(userId: string, vendorId: string, input: {
-  name: string; description?: string; pricingMode: "fixed" | "quote";
-  priceAmount?: number; capacity?: number; minGuests?: number; maxGuests?: number;
-}) {
+export async function createPackage(userId: string, vendorId: string, input: PackageCreate) {
   const vendor = await prisma.vendor.findUnique({ where: { id: vendorId } });
   if (!vendor || vendor.deletedAt) throw new NotFoundError("Vendor not found.");
   if (vendor.ownerUserId !== userId) throw new ForbiddenError();
+  await assertPricingAllowed(vendor.categoryId, input.pricingMode);
 
+  const priced = input.pricingMode !== "on_request";
   return prisma.package.create({
     data: {
       vendorId,
       name: input.name,
       description: input.description ?? null,
       pricingMode: input.pricingMode,
-      priceAmount: input.priceAmount ? BigInt(input.priceAmount) : null,
+      priceAmount: priced && input.priceAmount !== undefined ? BigInt(input.priceAmount) : null,
+      priceMaxAmount: input.pricingMode === "range" && input.priceMaxAmount !== undefined ? BigInt(input.priceMaxAmount) : null,
+      priceUnit: input.priceUnit ?? "per_event",
       capacity: input.capacity ?? null,
       minGuests: input.minGuests ?? null,
       maxGuests: input.maxGuests ?? null,
@@ -266,13 +358,22 @@ export async function createPackage(userId: string, vendorId: string, input: {
   });
 }
 
-export async function updatePackage(userId: string, vendorId: string, packageId: string, input: Partial<{
-  name: string; description: string; pricingMode: "fixed" | "quote";
-  priceAmount: number; capacity: number; minGuests: number; maxGuests: number; isActive: boolean;
-}>) {
+export async function updatePackage(userId: string, vendorId: string, packageId: string, input: PackageUpdate) {
   const vendor = await prisma.vendor.findUnique({ where: { id: vendorId } });
   if (!vendor || vendor.deletedAt) throw new NotFoundError("Vendor not found.");
   if (vendor.ownerUserId !== userId) throw new ForbiddenError();
+  const existing = await prisma.package.findFirst({ where: { id: packageId, vendorId } });
+  if (!existing) throw new NotFoundError("Package not found.");
+
+  // Validate the price against the mode the package will have after this update.
+  const merged = {
+    pricingMode: (input.pricingMode ?? (existing.pricingMode === "quote" ? "on_request" : existing.pricingMode)) as PackageCreate["pricingMode"],
+    priceAmount: input.priceAmount ?? (existing.priceAmount !== null ? Number(existing.priceAmount) : undefined),
+    priceMaxAmount: input.priceMaxAmount ?? (existing.priceMaxAmount !== null ? Number(existing.priceMaxAmount) : undefined),
+  };
+  const priceError = packagePriceError(merged);
+  if (priceError) throw new BadRequestError(priceError);
+  if (input.pricingMode) await assertPricingAllowed(vendor.categoryId, input.pricingMode);
 
   return prisma.package.update({
     where: { id: packageId },
@@ -281,7 +382,13 @@ export async function updatePackage(userId: string, vendorId: string, packageId:
       ...(input.description !== undefined && { description: input.description }),
       ...(input.pricingMode && { pricingMode: input.pricingMode }),
       ...(input.priceAmount !== undefined && { priceAmount: BigInt(input.priceAmount) }),
+      ...(input.priceMaxAmount !== undefined && { priceMaxAmount: BigInt(input.priceMaxAmount) }),
+      ...(merged.pricingMode === "on_request" && { priceAmount: null, priceMaxAmount: null }),
+      ...(merged.pricingMode !== "range" && input.pricingMode && { priceMaxAmount: null }),
+      ...(input.priceUnit && { priceUnit: input.priceUnit }),
       ...(input.capacity !== undefined && { capacity: input.capacity }),
+      ...(input.minGuests !== undefined && { minGuests: input.minGuests }),
+      ...(input.maxGuests !== undefined && { maxGuests: input.maxGuests }),
       ...(input.isActive !== undefined && { isActive: input.isActive }),
     },
   });

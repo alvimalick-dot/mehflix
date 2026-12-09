@@ -76,6 +76,16 @@ router.get("/analytics", asyncHandler(async (_req, res) => {
 // Config — super_admin only below
 router.use(requireRole("super_admin"));
 
+// Staff roles (super admin only). Customer/vendor roles are chosen at sign-up and not granted here.
+router.post(
+  "/users/:userId/roles",
+  validateParams(z.object({ userId: uuidSchema })),
+  validateBody(z.object({ role: z.enum(["coordinator", "reviewer"]), grant: z.boolean().default(true) })),
+  asyncHandler(async (req, res) => {
+    res.json(await svc.setStaffRole(req.auth!.userId, req.params.userId, req.body.role, req.body.grant));
+  }),
+);
+
 router.post("/cities", validateBody(z.object({ slug: z.string(), name: z.string(), region: z.string().optional(), isActive: z.boolean().optional(), isLaunchEnabled: z.boolean().optional() })), asyncHandler(async (req, res) => {
   res.json(await svc.upsertCity(req.auth!.userId, req.body));
 }));
@@ -84,7 +94,12 @@ router.post("/categories", validateBody(z.object({ slug: z.string(), name: z.str
   res.json(await svc.upsertCategory(req.auth!.userId, req.body));
 }));
 
-router.post("/event-types", validateBody(z.object({ code: z.string(), name: z.string(), description: z.string().optional(), icon: z.string().optional(), isActive: z.boolean().optional(), isLaunchEnabled: z.boolean().optional(), sortOrder: z.number().optional() })), asyncHandler(async (req, res) => {
+const defaultSessionSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  start: z.string().regex(/^\d{2}:\d{2}$/),
+  end: z.string().regex(/^\d{2}:\d{2}$/),
+});
+router.post("/event-types", validateBody(z.object({ code: z.string(), name: z.string(), description: z.string().optional(), icon: z.string().optional(), isActive: z.boolean().optional(), isLaunchEnabled: z.boolean().optional(), sortOrder: z.number().optional(), metadata: z.object({ defaultSessions: z.array(defaultSessionSchema).max(10).optional() }).passthrough().optional() })), asyncHandler(async (req, res) => {
   res.json(await svc.upsertEventType(req.auth!.userId, req.body));
 }));
 

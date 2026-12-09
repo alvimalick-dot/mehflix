@@ -152,6 +152,20 @@ export async function listAuditLogs(query: { page: number; pageSize: number }) {
   return { total, page: query.page, pageSize: query.pageSize, data: logs };
 }
 
+/** Grant or remove a staff role (coordinator / reviewer). Super admin only (router guard). */
+export async function setStaffRole(actorUserId: string, userId: string, role: "coordinator" | "reviewer", grant: boolean) {
+  const user = await prisma.user.findUnique({ where: { id: userId }, include: { roles: true } });
+  if (!user) throw new NotFoundError("User not found.");
+  if (grant) {
+    await prisma.userRole.upsert({ where: { userId_role: { userId, role } }, update: {}, create: { userId, role } });
+  } else {
+    await prisma.userRole.deleteMany({ where: { userId, role } });
+  }
+  await audit(actorUserId, grant ? "role.grant" : "role.revoke", "user", userId, { role });
+  const roles = await prisma.userRole.findMany({ where: { userId }, select: { role: true } });
+  return { userId, roles: roles.map((r) => r.role) };
+}
+
 // Config management
 export async function upsertCity(actorUserId: string, data: { slug: string; name: string; region?: string; isActive?: boolean; isLaunchEnabled?: boolean }) {
   const city = await prisma.city.upsert({
@@ -173,11 +187,16 @@ export async function upsertCategory(actorUserId: string, data: { slug: string; 
   return cat;
 }
 
-export async function upsertEventType(actorUserId: string, data: { code: string; name: string; description?: string; icon?: string; isActive?: boolean; isLaunchEnabled?: boolean; sortOrder?: number }) {
+export async function upsertEventType(actorUserId: string, data: { code: string; name: string; description?: string; icon?: string; isActive?: boolean; isLaunchEnabled?: boolean; sortOrder?: number; metadata?: Record<string, unknown> }) {
+  // metadata (e.g. defaultSessions) is only replaced when the caller sends it, so
+  // editing a name from the catalog never wipes the configured sessions.
   const et = await prisma.eventType.upsert({
     where: { code: data.code },
-    update: { name: data.name, description: data.description ?? null, icon: data.icon ?? null, isActive: data.isActive ?? true, isLaunchEnabled: data.isLaunchEnabled ?? false, sortOrder: data.sortOrder ?? 0 },
-    create: { code: data.code, name: data.name, description: data.description ?? null, icon: data.icon ?? null, isActive: data.isActive ?? true, isLaunchEnabled: data.isLaunchEnabled ?? false, sortOrder: data.sortOrder ?? 0 },
+    update: {
+      name: data.name, description: data.description ?? null, icon: data.icon ?? null, isActive: data.isActive ?? true, isLaunchEnabled: data.isLaunchEnabled ?? false, sortOrder: data.sortOrder ?? 0,
+      ...(data.metadata !== undefined && { metadata: data.metadata as never }),
+    },
+    create: { code: data.code, name: data.name, description: data.description ?? null, icon: data.icon ?? null, isActive: data.isActive ?? true, isLaunchEnabled: data.isLaunchEnabled ?? false, sortOrder: data.sortOrder ?? 0, metadata: (data.metadata ?? undefined) as never },
   });
   await audit(actorUserId, "event_type.upsert", "event_type", et.id);
   return et;

@@ -1,4 +1,4 @@
-import type { BookingStatus, VerificationStatus } from "./enums";
+import type { BookingStatus, PlanStatus, VerificationStatus } from "./enums";
 
 export const BOOKING_TRANSITIONS: Record<BookingStatus, readonly BookingStatus[]> = {
   requested: ["accepted", "rejected", "cancelled", "expired"],
@@ -17,6 +17,21 @@ export const VERIFICATION_TRANSITIONS: Record<VerificationStatus, readonly Verif
   needs_more_info: ["submitted"],
   rejected: ["submitted"],
   approved: [],
+};
+
+/**
+ * Managed plan lifecycle. The team reviews and proposes; the customer may counter
+ * (negotiating) or accept; paying the booking amount books the vendors.
+ */
+export const PLAN_TRANSITIONS: Record<PlanStatus, readonly PlanStatus[]> = {
+  submitted: ["in_review", "proposal_sent", "cancelled"],
+  in_review: ["proposal_sent", "cancelled"],
+  proposal_sent: ["proposal_sent", "negotiating", "accepted", "cancelled"],
+  negotiating: ["proposal_sent", "cancelled"],
+  accepted: ["booked", "cancelled"],
+  booked: ["completed", "cancelled"],
+  completed: [],
+  cancelled: [],
 };
 
 export function canTransition<T extends string>(

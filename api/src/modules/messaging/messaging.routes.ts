@@ -1,4 +1,5 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
+import { ForbiddenError } from "../../lib/errors";
 import { z } from "zod";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticate } from "../../middleware/auth";
@@ -31,7 +32,12 @@ router.get("/", asyncHandler(async (req, res) => {
   res.json(await svc.listConversations(req.auth!.userId));
 }));
 
-router.post("/", validateBody(createConversationBody), asyncHandler(async (req, res) => {
+/** Managed marketplace: no new customer<->vendor chats. Customers talk to the Mehflix team on their plan. */
+const directChatClosed: RequestHandler = (_req, _res, next) => {
+  next(new ForbiddenError("Messages go through the Mehflix team. Open your plan to chat with us."));
+};
+
+router.post("/", directChatClosed, validateBody(createConversationBody), asyncHandler(async (req, res) => {
   res.status(201).json(await svc.createConversation(req.auth!.userId, req.body));
 }));
 
@@ -39,7 +45,7 @@ router.get("/:conversationId/messages", validateParams(conversationIdParam), val
   res.json(await svc.getMessages(req.auth!.userId, req.params.conversationId, req.query as never));
 }));
 
-router.post("/:conversationId/messages", validateParams(conversationIdParam), validateBody(sendMessageBody), asyncHandler(async (req, res) => {
+router.post("/:conversationId/messages", directChatClosed, validateParams(conversationIdParam), validateBody(sendMessageBody), asyncHandler(async (req, res) => {
   res.status(201).json(await svc.sendMessage(req.auth!.userId, req.params.conversationId, req.body));
 }));
 

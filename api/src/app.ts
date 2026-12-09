@@ -11,6 +11,8 @@ import { apiLimiter, authLimiter } from "./middleware/rateLimit";
 import authRoutes from "./modules/auth/auth.routes";
 import vendorRoutes from "./modules/vendors/vendor.routes";
 import adminRoutes from "./modules/admin/admin.routes";
+import planRoutes from "./modules/plans/plan.routes";
+import teamRoutes from "./modules/team/team.routes";
 import eventRoutes from "./modules/events/event.routes";
 import bookingRoutes from "./modules/bookings/booking.routes";
 import notificationRoutes from "./modules/notifications/notification.routes";
@@ -50,6 +52,8 @@ export function createApp(): Express {
   app.use("/api/subscriptions", subscriptionRoutes);
   app.use("/api/config", configRoutes);
   app.use("/api/admin", adminRoutes);
+  app.use("/api/plans", planRoutes);
+  app.use("/api/team", teamRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

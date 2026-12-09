@@ -7,9 +7,10 @@ import { getPaymentProvider } from "../../lib/payments/provider";
 
 type Tx = Prisma.TransactionClient;
 
-function serializePayment(p: {
+export function serializePayment(p: {
   id: string;
-  bookingId: string;
+  bookingId: string | null;
+  planRequestId?: string | null;
   provider: string;
   providerRef: string | null;
   kind: string;
@@ -21,6 +22,7 @@ function serializePayment(p: {
   return {
     id: p.id,
     bookingId: p.bookingId,
+    planRequestId: p.planRequestId ?? null,
     provider: p.provider,
     providerRef: p.providerRef,
     kind: p.kind,
@@ -40,13 +42,17 @@ async function loadBookingParticipants(bookingId: string) {
   return booking;
 }
 
-async function postLedger(
+/** A ledger line belongs to exactly one booking or one plan (DB CHECK). */
+export type LedgerOwner = { bookingId: string; planRequestId?: undefined } | { planRequestId: string; bookingId?: undefined };
+
+export async function postLedger(
   tx: Tx,
-  entry: { bookingId: string; paymentId: string; amount: bigint; currency: string; account: string; direction: "debit" | "credit" },
+  entry: LedgerOwner & { paymentId: string | null; amount: bigint; currency: string; account: string; direction: "debit" | "credit" },
 ) {
   await tx.ledgerEntry.create({
     data: {
-      bookingId: entry.bookingId,
+      bookingId: entry.bookingId ?? null,
+      planRequestId: entry.planRequestId ?? null,
       paymentId: entry.paymentId,
       account: entry.account,
       direction: entry.direction,
@@ -102,7 +108,7 @@ export async function payDeposit(userId: string, bookingId: string, input: { ide
 
   const provider = getPaymentProvider();
   const charge = await provider.charge({
-    bookingId,
+    reference: bookingId,
     amount: booking.depositAmount,
     currency: booking.currency,
     kind: "deposit",
@@ -169,11 +175,16 @@ export async function refundPayment(
     throw new BadRequestError("Refund exceeds the refundable amount.");
   }
 
+  const owner: LedgerOwner = payment.bookingId
+    ? { bookingId: payment.bookingId }
+    : { planRequestId: payment.planRequestId! };
+
   const refund = await prisma.$transaction(async (tx) => {
     const created = await tx.refund.create({
       data: {
         paymentId,
-        bookingId: payment.bookingId,
+        bookingId: owner.bookingId ?? null,
+        planRequestId: owner.planRequestId ?? null,
         amount: requested,
         currency: payment.currency,
         status: "succeeded",
@@ -182,8 +193,8 @@ export async function refundPayment(
       },
     });
 
-    await postLedger(tx, { bookingId: payment.bookingId, paymentId, amount: requested, currency: payment.currency, account: "platform_escrow", direction: "debit" });
-    await postLedger(tx, { bookingId: payment.bookingId, paymentId, amount: requested, currency: payment.currency, account: "customer_advance", direction: "credit" });
+    await postLedger(tx, { ...owner, paymentId, amount: requested, currency: payment.currency, account: "platform_escrow", direction: "debit" });
+    await postLedger(tx, { ...owner, paymentId, amount: requested, currency: payment.currency, account: "customer_advance", direction: "credit" });
 
     if (alreadyRefunded + requested >= payment.amount) {
       await tx.payment.update({ where: { id: paymentId }, data: { status: "refunded" } });
@@ -192,9 +203,16 @@ export async function refundPayment(
     return created;
   });
 
-  const booking = await prisma.booking.findUnique({ where: { id: payment.bookingId } });
-  if (booking) {
-    await notify({ userId: booking.customerUserId, type: "payment.refunded", payload: { bookingId: booking.id, refundId: refund.id } });
+  if (payment.bookingId) {
+    const booking = await prisma.booking.findUnique({ where: { id: payment.bookingId } });
+    if (booking) {
+      await notify({ userId: booking.customerUserId, type: "payment.refunded", payload: { bookingId: booking.id, refundId: refund.id } });
+    }
+  } else if (payment.planRequestId) {
+    const plan = await prisma.planRequest.findUnique({ where: { id: payment.planRequestId } });
+    if (plan) {
+      await notify({ userId: plan.customerUserId, type: "payment.refunded", payload: { planId: plan.id, refundId: refund.id } });
+    }
   }
   await audit(actorUserId, "payment.refund", "refund", refund.id, { paymentId, amount: refund.amount.toString() });
 

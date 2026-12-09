@@ -10,6 +10,8 @@ import {
   vendorProfilePatchSchema,
   publicVendorQuerySchema,
   documentUploadIntentSchema,
+  packageCreateSchema,
+  packageUpdateSchema,
 } from "@mehflix/shared";
 import * as svc from "./vendor.service";
 
@@ -26,6 +28,16 @@ router.get("/", validateQuery(publicVendorQuerySchema), asyncHandler(async (req,
 router.get("/:slug", validateParams(slugParam), asyncHandler(async (req, res) => {
   res.json(await svc.getVendorBySlug(req.params.slug));
 }));
+
+// Public busy/free days for a profile calendar (no booking details).
+router.get(
+  "/:slug/calendar",
+  validateParams(slugParam),
+  validateQuery(z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) })),
+  asyncHandler(async (req, res) => {
+    res.json(await svc.getVendorCalendar(req.params.slug, String(req.query.month)));
+  }),
+);
 
 // Authenticated
 router.use(authenticate);
@@ -60,21 +72,13 @@ router.get("/:vendorId/documents/:docId/url", validateParams(vendorIdParam.exten
 }));
 
 // Packages
-const packageBody = z.object({
-  name: z.string().trim().min(2).max(160),
-  description: z.string().trim().max(2000).optional(),
-  pricingMode: z.enum(["fixed", "quote"]),
-  priceAmount: z.number().int().nonnegative().optional(),
-  capacity: z.number().int().positive().optional(),
-  minGuests: z.number().int().positive().optional(),
-  maxGuests: z.number().int().positive().optional(),
-});
 
-router.post("/:vendorId/packages", validateParams(vendorIdParam), validateBody(packageBody), asyncHandler(async (req, res) => {
+
+router.post("/:vendorId/packages", validateParams(vendorIdParam), validateBody(packageCreateSchema), asyncHandler(async (req, res) => {
   res.status(201).json(await svc.createPackage(req.auth!.userId, req.params.vendorId, req.body));
 }));
 
-router.patch("/:vendorId/packages/:packageId", validateParams(vendorIdParam.extend({ packageId: uuidSchema })), validateBody(packageBody.partial()), asyncHandler(async (req, res) => {
+router.patch("/:vendorId/packages/:packageId", validateParams(vendorIdParam.extend({ packageId: uuidSchema })), validateBody(packageUpdateSchema), asyncHandler(async (req, res) => {
   res.json(await svc.updatePackage(req.auth!.userId, req.params.vendorId, req.params.packageId, req.body));
 }));
 

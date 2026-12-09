@@ -1,0 +1,380 @@
+/**
+ * Managed marketplace exit gates: customer plan → Mehflix team proposal →
+ * counter → accept → booking amount → vendors booked → complete → review,
+ * plus the privacy rules (no vendor contact / cost / margin to customers, no
+ * customer price to vendors) and the new search/calendar/pricing behaviour.
+ */
+import { after, before, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import jwt from "jsonwebtoken";
+import { PrismaClient, type Prisma } from "@prisma/client";
+import type { PlanSubmit } from "@mehflix/shared";
+
+const enabled = process.env.RUN_DB_TESTS === "1";
+const reason = "set RUN_DB_TESTS=1 and start the local database to run managed plan tests";
+
+let prisma: PrismaClient;
+let tag: string;
+const ids: Record<string, string> = {};
+const VENDOR_PHONE = "+923339990001";
+const VENDOR_COST = 777_777_00; // distinctive, must never reach a customer
+const LINE_PRICE = 900_000_00;
+const AUTH = { customerA: randomUUID(), customerB: randomUUID(), owner: randomUUID(), coordinator: randomUUID() };
+
+// Loaded lazily so the modules read the test env.
+let planSvc: typeof import("../../src/modules/plans/plan.service");
+let teamSvc: typeof import("../../src/modules/team/team.service");
+let bookingSvc: typeof import("../../src/modules/bookings/booking.service");
+let vendorSvc: typeof import("../../src/modules/vendors/vendor.service");
+
+let server: Server | undefined;
+let base = "";
+
+function token(authUserId: string) {
+  return jwt.sign({ sub: authUserId, role: "authenticated", aud: "authenticated" }, process.env.SUPABASE_JWT_SECRET!, {
+    algorithm: "HS256",
+    expiresIn: "10m",
+  });
+}
+
+async function http(path: string, who: string, init: RequestInit = {}) {
+  const res = await fetch(`${base}${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token(who)}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
+  });
+  return { status: res.status, text: await res.text() };
+}
+
+function draft(overrides: Partial<PlanSubmit> = {}): PlanSubmit {
+  return {
+    idempotencyKey: randomUUID(),
+    eventType: `e2e_type_${tag}`,
+    citySlug: `e2e-city-${tag}`,
+    guestCount: 300,
+    notes: "Evening event, family friendly",
+    sessions: [
+      { key: "d1", name: "Mehndi", date: "2031-03-14", start: "18:00", end: "23:00" },
+      { key: "d2", name: "Barat", date: "2031-03-15", start: "19:00", end: "00:30" },
+    ],
+    items: [
+      { vendorId: ids.vendor1!, sessionKey: "d1", notes: "Garden area please" },
+      { vendorId: ids.vendor2!, sessionKey: "d2" },
+    ],
+    ...overrides,
+  };
+}
+
+async function asUser<T>(userId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe("SET LOCAL ROLE authenticated");
+    await tx.$queryRaw`SELECT set_config('request.jwt.claim.sub', ${userId}, true)`;
+    return fn(tx);
+  });
+}
+
+before(async () => {
+  if (!enabled) return;
+  prisma = new PrismaClient();
+  tag = randomUUID().slice(0, 8);
+  planSvc = await import("../../src/modules/plans/plan.service");
+  teamSvc = await import("../../src/modules/team/team.service");
+  bookingSvc = await import("../../src/modules/bookings/booking.service");
+  vendorSvc = await import("../../src/modules/vendors/vendor.service");
+
+  const mk = (key: keyof typeof AUTH, role: "customer" | "vendor" | "coordinator", name: string) =>
+    prisma.user.create({
+      data: {
+        email: `mp-${key}-${tag}@test.local`,
+        authUserId: AUTH[key],
+        phone: key === "owner" ? "+923339990002" : null,
+        roles: { create: [{ role }] },
+        profile: { create: { displayName: name } },
+      },
+    });
+  const [a, b, owner, coord] = await Promise.all([
+    mk("customerA", "customer", "Sana Malik"),
+    mk("customerB", "customer", "Bilal Khan"),
+    mk("owner", "vendor", "Vendor Owner"),
+    mk("coordinator", "coordinator", "Ayesha Team"),
+  ]);
+  ids.customerA = a.id;
+  ids.customerB = b.id;
+  ids.owner = owner.id;
+  ids.coordinator = coord.id;
+
+  const city = await prisma.city.create({ data: { slug: `e2e-city-${tag}`, name: `Mp City ${tag}`, isActive: true, isLaunchEnabled: true } });
+  const venues = await prisma.vendorCategory.create({
+    data: { slug: `mp_venue_${tag}`, name: "Mp Venues", isActive: true, isLaunchEnabled: true, metadata: { pricingModes: ["starting_from"] } },
+  });
+  const decor = await prisma.vendorCategory.create({
+    data: { slug: `mp_decor_${tag}`, name: "Mp Decor", isActive: true, isLaunchEnabled: true, metadata: { pricingModes: ["on_request"] } },
+  });
+  const hidden = await prisma.vendorCategory.create({ data: { slug: `mp_hidden_${tag}`, name: "Hidden", isActive: true, isLaunchEnabled: false } });
+  ids.city = city.id;
+  ids.venues = venues.id;
+  ids.decor = decor.id;
+  ids.hidden = hidden.id;
+
+  const et = await prisma.eventType.create({
+    data: {
+      code: `e2e_type_${tag}`, name: "Mp Wedding", isActive: true, isLaunchEnabled: true,
+      metadata: { defaultSessions: [{ name: "Mehndi", start: "18:00", end: "23:00" }] },
+      categorySuggestions: { create: [{ categoryId: venues.id, sortOrder: 1 }] },
+      checklistItems: { create: [{ label: "Confirm dates", isRequired: true }] },
+    },
+  });
+  ids.eventType = et.id;
+
+  const v = (slug: string, categoryId: string, name: string) =>
+    prisma.vendor.create({
+      data: {
+        ownerUserId: owner.id, categoryId, cityId: city.id, businessName: name, slug: `${slug}-${tag}`,
+        verificationStatus: "approved", trustTier: "verified", phone: VENDOR_PHONE, addressLine: "House 12, Secret Street",
+        fields: { capacity: 500, privateNote: "owner only" },
+      },
+    });
+  const [v1, v2, v3, v4] = await Promise.all([
+    v("mp-venue", venues.id, "Green Acres Farmhouse"),
+    v("mp-decor", decor.id, "Royal Decor"),
+    v("mp-venue-alt", venues.id, "Alt Hall"),
+    v("mp-hidden", hidden.id, "Hidden Vendor"),
+  ]);
+  ids.vendor1 = v1.id;
+  ids.vendor2 = v2.id;
+  ids.vendor3 = v3.id;
+  ids.vendor4 = v4.id;
+
+  process.env.NODE_ENV = "test";
+  const { createApp } = await import("../../src/app");
+  server = createApp().listen(0);
+  await new Promise<void>((r) => server!.once("listening", () => r()));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+after(async () => {
+  if (server) await new Promise<void>((r) => server!.close(() => r()));
+  if (!enabled || !prisma) return;
+  try {
+    const users = [ids.customerA, ids.customerB, ids.owner, ids.coordinator].filter(Boolean) as string[];
+    const vendors = [ids.vendor1, ids.vendor2, ids.vendor3, ids.vendor4].filter(Boolean) as string[];
+    await prisma.platformReview.deleteMany({ where: { customerUserId: { in: users } } });
+    await prisma.review.deleteMany({ where: { vendorId: { in: vendors } } });
+    await prisma.booking.deleteMany({ where: { vendorId: { in: vendors } } });
+    await prisma.planRequest.deleteMany({ where: { customerUserId: { in: users } } }); // cascades items/proposals/payments
+    await prisma.event.deleteMany({ where: { customerUserId: { in: users } } });
+    await prisma.availability.deleteMany({ where: { vendorId: { in: vendors } } });
+    await prisma.package.deleteMany({ where: { vendorId: { in: vendors } } });
+    await prisma.vendor.deleteMany({ where: { id: { in: vendors } } });
+    await prisma.eventType.deleteMany({ where: { id: ids.eventType } });
+    await prisma.vendorCategory.deleteMany({ where: { id: { in: [ids.venues!, ids.decor!, ids.hidden!] } } });
+    await prisma.city.deleteMany({ where: { id: ids.city } });
+    await prisma.notification.deleteMany({ where: { userId: { in: users } } });
+    await prisma.auditLog.deleteMany({ where: { actorUserId: { in: users } } });
+    await prisma.user.deleteMany({ where: { id: { in: users } } });
+  } catch (err) {
+    console.error("managed plan cleanup failed", err);
+  } finally {
+    await prisma.$disconnect();
+  }
+});
+
+describe("managed plans", { skip: !enabled ? reason : false }, () => {
+  test("submit is idempotent and creates the event, sessions and checklist", async () => {
+    const d = draft();
+    const first = await planSvc.submitPlan(ids.customerA!, ["customer"], d);
+    const again = await planSvc.submitPlan(ids.customerA!, ["customer"], d);
+    assert.equal(first.id, again.id);
+    assert.equal(first.status, "submitted");
+    assert.equal(first.event.sessions.length, 2);
+    // Barat ends after midnight: 19:00 → 00:30 next day (PKT).
+    const barat = first.event.sessions[1]!;
+    assert.equal(new Date(barat.startsAt).toISOString(), "2031-03-15T14:00:00.000Z");
+    assert.equal(new Date(barat.endsAt).toISOString(), "2031-03-15T19:30:00.000Z");
+    assert.equal(first.event.checklist.length, 1);
+    assert.equal(await prisma.planRequest.count({ where: { customerUserId: ids.customerA } }), 1);
+    ids.plan = first.id;
+  });
+
+  test("vendor-only accounts cannot send plans; other customers cannot see the plan", async () => {
+    await assert.rejects(planSvc.submitPlan(ids.owner!, ["vendor"], draft()), /customer account/);
+    await assert.rejects(planSvc.getMyPlan(ids.customerB!, ids.plan!), /not found/i);
+  });
+
+  test("plans with unavailable vendors are rejected", async () => {
+    await assert.rejects(
+      planSvc.submitPlan(ids.customerA!, ["customer"], draft({ items: [{ vendorId: ids.vendor4!, sessionKey: "d1" }] })),
+      /no longer available/,
+    );
+  });
+
+  test("team reviews, prices and proposes; customer counters; team re-proposes; customer accepts", async () => {
+    const assigned = await teamSvc.assignPlan(ids.coordinator!, ids.plan!);
+    assert.equal(assigned.status, "in_review");
+    const [i1, i2] = assigned.items;
+
+    await assert.rejects(
+      teamSvc.sendProposal(ids.coordinator!, ids.plan!, { lines: [{ planItemId: i1!.id, priceMinor: LINE_PRICE }] }),
+      /Confirm/,
+    );
+    await teamSvc.updateItem(ids.coordinator!, ids.plan!, i1!.id, { vendorStatus: "confirmed", vendorCostMinor: VENDOR_COST });
+    // Decor vendor declines; the team proposes an alternative for the customer to approve.
+    await teamSvc.updateItem(ids.coordinator!, ids.plan!, i2!.id, { vendorStatus: "declined" });
+    const withAlt = await teamSvc.addItem(ids.coordinator!, ids.plan!, { vendorId: ids.vendor3!, replacesItemId: i2!.id, vendorCostMinor: 100_000_00 });
+    const alt = withAlt.items.find((x) => x.replacesItemId === i2!.id)!;
+    assert.equal(withAlt.items.find((x) => x.id === i2!.id)!.vendorStatus, "replaced");
+
+    const v1 = await teamSvc.sendProposal(ids.coordinator!, ids.plan!, {
+      lines: [{ planItemId: i1!.id, priceMinor: LINE_PRICE }, { planItemId: alt.id, priceMinor: 150_000_00 }],
+    });
+    assert.equal(v1.status, "proposal_sent");
+    assert.equal(v1.money.marginMinor, String(LINE_PRICE + 150_000_00 - VENDOR_COST - 100_000_00));
+
+    const customerView = await planSvc.getMyPlan(ids.customerA!, ids.plan!);
+    const p1 = customerView.proposals[0]!;
+    await assert.rejects(planSvc.counterProposal(ids.customerA!, ids.plan!, p1.id, { amountMinor: 2_000_000_00 }), /below/);
+    const countered = await planSvc.counterProposal(ids.customerA!, ids.plan!, p1.id, { amountMinor: 950_000_00, message: "Can you do 9.5 lakh?" });
+    assert.equal(countered.status, "negotiating");
+    await assert.rejects(planSvc.acceptProposal(ids.customerA!, ids.plan!, p1.id), /no longer open/);
+
+    const v2 = await teamSvc.sendProposal(ids.coordinator!, ids.plan!, {
+      lines: [{ planItemId: i1!.id, priceMinor: LINE_PRICE - 50_000_00 }, { planItemId: alt.id, priceMinor: 150_000_00 }],
+      message: "Best we can do",
+    });
+    assert.equal(v2.proposals[0]!.version, 2);
+    assert.equal(v2.proposals[1]!.status, "superseded");
+
+    const accepted = await planSvc.acceptProposal(ids.customerA!, ids.plan!, v2.proposals[0]!.id);
+    assert.equal(accepted.status, "accepted");
+    assert.equal(accepted.payment.bookingAmountPercent, 20);
+    assert.equal(accepted.payment.bookingAmountMinor, String(((LINE_PRICE - 50_000_00 + 150_000_00) * 20) / 100));
+    ids.altItem = alt.id;
+    ids.item1 = i1!.id;
+  });
+
+  test("paying the booking amount books the vendors exactly once", async () => {
+    const key = randomUUID();
+    const paid = await planSvc.payBookingAmount(ids.customerA!, ids.plan!, key);
+    assert.equal(paid.status, "booked");
+    const again = await planSvc.payBookingAmount(ids.customerA!, ids.plan!, key);
+    assert.equal(again.status, "booked");
+    assert.equal(await prisma.payment.count({ where: { planRequestId: ids.plan } }), 1);
+
+    const bookings = await prisma.booking.findMany({ where: { planItem: { planRequestId: ids.plan } } });
+    assert.equal(bookings.length, 2);
+    assert.ok(bookings.every((b) => b.status === "paid" && b.customerUserId === ids.customerA));
+    const b1 = bookings.find((b) => b.planItemId === ids.item1)!;
+    assert.equal(b1.agreedAmount, BigInt(LINE_PRICE - 50_000_00));
+    ids.booking1 = b1.id;
+
+    const ledger = await prisma.ledgerEntry.findMany({ where: { planRequestId: ids.plan } });
+    assert.equal(ledger.length, 2);
+  });
+
+  test("vendor sees its own cost, never the customer price; managed bookings can't be transitioned directly", async () => {
+    const vendorView = await bookingSvc.getBooking(ids.owner!, ids.booking1!);
+    assert.equal(vendorView.agreedAmount, String(VENDOR_COST));
+    assert.deepEqual(vendorView.payments, []);
+    const customerView = await bookingSvc.getBooking(ids.customerA!, ids.booking1!);
+    assert.equal(customerView.agreedAmount, String(LINE_PRICE - 50_000_00));
+    await assert.rejects(bookingSvc.transitionBooking(ids.owner!, ids.booking1!, "completed"), /managed by the Mehflix team/);
+    await assert.rejects(bookingSvc.transitionBooking(ids.customerA!, ids.booking1!, "cancelled"), /managed by the Mehflix team/);
+  });
+
+  test("customer plan JSON never contains vendor contact, cost or margin", async () => {
+    const view = JSON.stringify(await planSvc.getMyPlan(ids.customerA!, ids.plan!));
+    for (const secret of [VENDOR_PHONE, "+923339990002", `mp-owner-${tag}@test.local`, String(VENDOR_COST), "Secret Street", "vendorCost", "margin"]) {
+      assert.ok(!view.includes(secret), `customer plan leaked ${secret}`);
+    }
+  });
+
+  test("HTTP: customer endpoints leak nothing; direct vendor paths are closed; team routes are staff-only", async () => {
+    const secrets = [VENDOR_PHONE, "+923339990002", `mp-owner-${tag}@test.local`, String(VENDOR_COST), "Secret Street", "privateNote", "ownerUserId"];
+    for (const path of [`/api/plans/${ids.plan}`, "/api/plans", "/api/bookings", `/api/bookings/${ids.booking1}`, `/api/vendors?city=e2e-city-${tag}`, `/api/vendors/mp-venue-${tag}`]) {
+      const res = await http(path, AUTH.customerA);
+      assert.equal(res.status, 200, `${path} → ${res.status} ${res.text.slice(0, 200)}`);
+      for (const s of secrets) assert.ok(!res.text.includes(s), `${path} leaked ${s}`);
+    }
+    const other = await http(`/api/plans/${ids.plan}`, AUTH.customerB);
+    assert.equal(other.status, 404);
+
+    const direct = await http("/api/bookings/quote-requests", AUTH.customerA, { method: "POST", body: JSON.stringify({}) });
+    assert.equal(direct.status, 403);
+    const chat = await http("/api/conversations", AUTH.customerA, { method: "POST", body: JSON.stringify({ vendorId: ids.vendor1 }) });
+    assert.equal(chat.status, 403);
+    const team = await http("/api/team/plans", AUTH.customerA);
+    assert.equal(team.status, 403);
+    const teamOk = await http(`/api/team/plans/${ids.plan}`, AUTH.coordinator);
+    assert.equal(teamOk.status, 200);
+    assert.ok(teamOk.text.includes(String(VENDOR_COST)));
+    const adminDenied = await http("/api/admin/vendors", AUTH.coordinator);
+    assert.equal(adminDenied.status, 403, "coordinators get no reviewer powers");
+  });
+
+  test("RLS: vendor cost rows are visible to the team only", async () => {
+    const asCustomer = await asUser(ids.customerA!, (tx) => tx.$queryRaw<unknown[]>`SELECT * FROM plan_item_costs`);
+    assert.equal(asCustomer.length, 0);
+    const ownPlan = await asUser(ids.customerA!, (tx) => tx.$queryRaw<unknown[]>`SELECT id FROM plan_requests`);
+    assert.equal(ownPlan.length, 1);
+    const otherPlan = await asUser(ids.customerB!, (tx) => tx.$queryRaw<unknown[]>`SELECT id FROM plan_requests`);
+    assert.equal(otherPlan.length, 0);
+    const asTeam = await asUser(ids.coordinator!, (tx) => tx.$queryRaw<unknown[]>`SELECT * FROM plan_item_costs`);
+    assert.ok(asTeam.length >= 2);
+  });
+
+  test("search by date hides busy vendors; calendar shows the busy day; launch flags apply", async () => {
+    const busyDay = await vendorSvc.listVendors({ city: `e2e-city-${tag}`, date: "2031-03-14", page: 1, pageSize: 50 });
+    assert.ok(!busyDay.data.some((v) => v.id === ids.vendor1), "booked venue is hidden on its event day");
+    const freeDay = await vendorSvc.listVendors({ city: `e2e-city-${tag}`, date: "2031-03-20", page: 1, pageSize: 50 });
+    assert.ok(freeDay.data.some((v) => v.id === ids.vendor1));
+    assert.ok(!freeDay.data.some((v) => v.id === ids.vendor4), "non-launched category is hidden");
+    const byType = await vendorSvc.listVendors({ city: `e2e-city-${tag}`, eventType: `e2e_type_${tag}`, page: 1, pageSize: 50 });
+    assert.ok(byType.data.every((v) => v.category.slug === `mp_venue_${tag}`));
+
+    const cal = await vendorSvc.getVendorCalendar(`mp-venue-${tag}`, "2031-03");
+    assert.deepEqual(cal.busyDays, ["2031-03-14"]);
+    const pub = await vendorSvc.getVendorBySlug(`mp-venue-${tag}`);
+    assert.equal((pub as Record<string, unknown>).addressLine, undefined);
+    assert.equal((pub.fields as Record<string, unknown>).privateNote, undefined);
+  });
+
+  test("category pricing rules", async () => {
+    await assert.rejects(
+      vendorSvc.createPackage(ids.owner!, ids.vendor2!, { name: "Stage", pricingMode: "starting_from", priceAmount: 1000 }),
+      /can use: on_request/,
+    );
+    const decor = await vendorSvc.createPackage(ids.owner!, ids.vendor2!, { name: "Stage", pricingMode: "on_request" });
+    assert.equal(decor.priceAmount, null);
+    const venue = await vendorSvc.createPackage(ids.owner!, ids.vendor3!, { name: "Hall", pricingMode: "starting_from", priceAmount: 250_000_00 });
+    assert.equal(venue.priceAmount, 250_000_00n);
+    const shown = await vendorSvc.getVendorBySlug(`mp-venue-alt-${tag}`);
+    assert.deepEqual(shown.priceDisplay, { mode: "starting_from", from: String(250_000_00), to: null, unit: "per_event", currency: "PKR" });
+  });
+
+  test("team completes the event; customer reviews the vendor and Mehflix once", async () => {
+    const done = await teamSvc.completePlan(ids.coordinator!, ids.plan!);
+    assert.equal(done.status, "completed");
+    assert.equal(await prisma.booking.count({ where: { planItem: { planRequestId: ids.plan }, status: "completed" } }), 2);
+    const reviewed = await planSvc.reviewMehflix(ids.customerA!, ids.plan!, { rating: 5, text: "Smooth" });
+    assert.deepEqual(reviewed.platformReview, { rating: 5, text: "Smooth" });
+    await assert.rejects(planSvc.reviewMehflix(ids.customerA!, ids.plan!, { rating: 4 }), /already/);
+  });
+
+  test("cancelling well ahead refunds the booking amount in full and frees the vendors", async () => {
+    const d = draft({ sessions: [{ key: "d1", name: "Party", date: "2032-06-01", start: "18:00", end: "22:00" }], items: [{ vendorId: ids.vendor1!, sessionKey: "d1" }] });
+    const plan = await planSvc.submitPlan(ids.customerA!, ["customer"], d);
+    await teamSvc.updateItem(ids.coordinator!, plan.id, plan.items[0]!.id, { vendorStatus: "confirmed", vendorCostMinor: 1000 });
+    const sent = await teamSvc.sendProposal(ids.coordinator!, plan.id, { lines: [{ planItemId: plan.items[0]!.id, priceMinor: 500_000_00 }] });
+    await planSvc.acceptProposal(ids.customerA!, plan.id, sent.proposals[0]!.id);
+    await planSvc.payBookingAmount(ids.customerA!, plan.id, randomUUID());
+
+    const quote = await planSvc.cancellationQuote(ids.customerA!, plan.id);
+    assert.equal(quote.refundPercent, 100);
+    const cancelled = await planSvc.cancelPlan(ids.customerA!, plan.id, "Date changed");
+    assert.equal(cancelled.status, "cancelled");
+    assert.equal(cancelled.payment.refundedMinor, String(100_000_00));
+    assert.equal(await prisma.booking.count({ where: { planItem: { planRequestId: plan.id }, status: "cancelled" } }), 1);
+  });
+});

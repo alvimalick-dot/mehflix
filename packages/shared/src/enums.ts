@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const ROLES = ["customer", "vendor", "reviewer", "super_admin"] as const;
+export const ROLES = ["customer", "vendor", "reviewer", "super_admin", "coordinator"] as const;
 export type Role = (typeof ROLES)[number];
 export const roleSchema = z.enum(ROLES);
 
@@ -43,9 +43,38 @@ export const PAYMENT_KINDS = ["deposit", "balance", "refund"] as const;
 export type PaymentKind = (typeof PAYMENT_KINDS)[number];
 export const paymentKindSchema = z.enum(PAYMENT_KINDS);
 
-export const PRICING_MODES = ["fixed", "quote"] as const;
+/**
+ * How a package shows its price publicly:
+ * - fixed: one price ("PKR 50,000")
+ * - starting_from: "From PKR X" (e.g. a venue, place only)
+ * - range: "PKR X – Y" per unit (e.g. catering per head)
+ * - on_request: no price, "Priced by our team" (e.g. decor)
+ * The legacy "quote" mode was migrated to on_request and is not accepted.
+ */
+export const PRICING_MODES = ["fixed", "starting_from", "range", "on_request"] as const;
 export type PricingMode = (typeof PRICING_MODES)[number];
 export const pricingModeSchema = z.enum(PRICING_MODES);
+
+export const PRICE_UNITS = ["per_event", "per_head", "per_dish", "per_day"] as const;
+export type PriceUnit = (typeof PRICE_UNITS)[number];
+export const priceUnitSchema = z.enum(PRICE_UNITS);
+
+export const PLAN_STATUSES = [
+  "submitted",
+  "in_review",
+  "proposal_sent",
+  "negotiating",
+  "accepted",
+  "booked",
+  "completed",
+  "cancelled",
+] as const;
+export type PlanStatus = (typeof PLAN_STATUSES)[number];
+export const planStatusSchema = z.enum(PLAN_STATUSES);
+
+export const PLAN_ITEM_VENDOR_STATUSES = ["pending", "confirmed", "declined", "replaced"] as const;
+export type PlanItemVendorStatus = (typeof PLAN_ITEM_VENDOR_STATUSES)[number];
+export const planItemVendorStatusSchema = z.enum(PLAN_ITEM_VENDOR_STATUSES);
 
 export const VENDOR_DOC_KINDS = [
   "id",
