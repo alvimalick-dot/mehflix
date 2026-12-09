@@ -1,0 +1,158 @@
+@import "tailwindcss";
+
+/*
+ * Mehflix / Run of Show design system.
+ * Tokens mirror the Figma "02 / Foundations" board exactly.
+ */
+@theme {
+  /* Semantic colour roles */
+  --color-paper: #f1f3f6;
+  --color-ink: #0e1b2c;
+  --color-marquee: #e5352b;
+  --color-gel: #2f5bff;
+  --color-rev-blue: #cfe0ff;
+  --color-rev-pink: #ffc4d6;
+  --color-rev-yellow: #ffe27a;
+  --color-success: #1e8e5a;
+  --color-warning: #d98a00;
+  --color-error: #c62828;
+  --color-muted: #5a6677;
+  --color-line: #d5dae3;
+  --color-on-marquee: #000000;
+
+  /* Type families (wired to next/font variables in layout.tsx) */
+  --font-display: var(--font-bricolage), "Arial Narrow", system-ui, sans-serif;
+  --font-sans: var(--font-atkinson), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-urdu: var(--font-nastaliq), var(--font-noto-arabic), serif;
+
+  /* Type scale 14 / 16 / 20 / 28 / 40 / 64 */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.75rem;
+  --text-2xl: 2.5rem;
+  --text-3xl: 4rem;
+
+  /* Paper-first geometry: 4 px controls */
+  --radius-ctl: 4px;
+}
+
+@layer base {
+  html {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    min-height: 100dvh;
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+  /* Visible 2 px gel-blue keyboard focus ring */
+  :focus-visible {
+    outline: 2px solid var(--color-gel);
+    outline-offset: 2px;
+  }
+  [dir="rtl"] body,
+  [lang="ur"] {
+    font-family: var(--font-urdu);
+    line-height: 2;
+  }
+}
+
+@utility font-display {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-stretch: 75%;
+  font-variation-settings: "wdth" 75;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+/* Urdu inside display headings: Nastaliq needs its own face and tall line-height or it clips. */
+:lang(ur) .font-display:not(:lang(en)) {
+  font-family: var(--font-urdu);
+  font-weight: 700;
+  font-stretch: normal;
+  font-variation-settings: normal;
+  letter-spacing: 0;
+  line-height: 2;
+}
+
+/* Call times and PKR amounts always use tabular numerals */
+@utility tnum {
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+
+/* 1.5 px paper rules */
+@utility rule {
+  border-width: 1.5px;
+  border-color: var(--color-ink);
+}
+
+/* Booking confirmation stamp: ~400 ms, transform + opacity only */
+@keyframes stamp-in {
+  0% {
+    opacity: 0;
+    transform: scale(1.6) rotate(-14deg);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(0.96) rotate(-5deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(-6deg);
+  }
+}
+@utility animate-stamp {
+  animation: stamp-in 400ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* Brief status highlight on changed lines */
+@keyframes line-flash {
+  0% {
+    background-color: var(--color-rev-yellow);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+@utility animate-line-flash {
+  animation: line-flash 1.6s ease-out 1;
+}
+
+@keyframes shimmer {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+@utility animate-skeleton {
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  html,
+  body {
+    background: #fff;
+  }
+}

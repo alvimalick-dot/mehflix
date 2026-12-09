@@ -1,0 +1,1191 @@
+// Mehflix Prisma schema — PostgreSQL (Supabase-compatible)
+// Event-centric marketplace: companies/accounts → events → sessions → quote
+// requests → quotes → bookings → payments → reviews. Integer minor-unit money,
+// data-driven categories and event types. RLS, exclusion constraints, and
+// state-machine triggers live in the security migration.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Role {
+  customer
+  vendor
+  reviewer
+  super_admin
+
+  @@map("role")
+}
+
+enum AccountStatus {
+  active
+  suspended
+  deleted
+
+  @@map("account_status")
+}
+
+enum VerificationStatus {
+  draft
+  submitted
+  under_review
+  approved
+  rejected
+  needs_more_info
+
+  @@map("verification_status")
+}
+
+enum TrustTier {
+  listed
+  verified
+  trusted
+
+  @@map("trust_tier")
+}
+
+enum BookingStatus {
+  requested
+  accepted
+  paid
+  completed
+  cancelled
+  rejected
+  expired
+
+  @@map("booking_status")
+}
+
+enum PaymentStatus {
+  pending
+  succeeded
+  failed
+  refunded
+
+  @@map("payment_status")
+}
+
+enum PaymentKind {
+  deposit
+  balance
+  refund
+
+  @@map("payment_kind")
+}
+
+enum PricingMode {
+  fixed
+  quote
+
+  @@map("pricing_mode")
+}
+
+enum VendorDocKind {
+  id
+  business_reg
+  utility_bill
+  photos
+  link
+  other
+
+  @@map("vendor_doc_kind")
+}
+
+enum MediaKind {
+  gallery
+  cover
+  video
+
+  @@map("media_kind")
+}
+
+enum InquiryStatus {
+  open
+  responded
+  closed
+  expired
+
+  @@map("inquiry_status")
+}
+
+enum QuoteStatus {
+  sent
+  accepted
+  rejected
+  expired
+
+  @@map("quote_status")
+}
+
+enum QuoteRequestStatus {
+  open
+  closed
+  awarded
+  expired
+
+  @@map("quote_request_status")
+}
+
+enum QuoteRequestVendorStatus {
+  invited
+  viewed
+  responded
+  declined
+  expired
+
+  @@map("quote_request_vendor_status")
+}
+
+enum EventStatus {
+  draft
+  planning
+  booked
+  completed
+  cancelled
+
+  @@map("event_status")
+}
+
+enum EventTypeChecklistKind {
+  requirement
+  permit
+  checklist
+
+  @@map("event_type_checklist_kind")
+}
+
+enum ModerationStatus {
+  pending
+  published
+  rejected
+
+  @@map("moderation_status")
+}
+
+enum DisputeStatus {
+  open
+  under_review
+  resolved
+  rejected
+
+  @@map("dispute_status")
+}
+
+enum RejectionScope {
+  verification
+  review
+  dispute
+  quote
+
+  @@map("rejection_scope")
+}
+
+enum AvailabilityKind {
+  available
+  blackout
+
+  @@map("availability_kind")
+}
+
+enum CategoryFieldType {
+  text
+  number
+  bool        @map("boolean")
+  select
+  multiselect
+
+  @@map("category_field_type")
+}
+
+enum LedgerDirection {
+  debit
+  credit
+
+  @@map("ledger_direction")
+}
+
+enum DocReviewStatus {
+  pending
+  approved
+  rejected
+  needs_more_info
+
+  @@map("doc_review_status")
+}
+
+enum SubscriptionStatus {
+  active
+  past_due
+  cancelled
+  expired
+
+  @@map("subscription_status")
+}
+
+enum CompanyMemberRole {
+  owner
+  admin
+  member
+
+  @@map("company_member_role")
+}
+
+enum CompanyMemberStatus {
+  invited
+  active
+  removed
+
+  @@map("company_member_status")
+}
+
+// ---------------------------------------------------------------------------
+// Identity and roles
+// ---------------------------------------------------------------------------
+
+model User {
+  id              String        @id @default(uuid()) @db.Uuid
+  authUserId      String?       @unique @db.Uuid
+  email           String        @unique
+  phone           String?       @unique
+  emailVerifiedAt DateTime?
+  phoneVerifiedAt DateTime?
+  status          AccountStatus @default(active)
+  deletedAt       DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  roles                   UserRole[]
+  profile                 Profile?
+  ownedVendors            Vendor[]             @relation("VendorOwner")
+  events                  Event[]
+  bookings                Booking[]            @relation("CustomerBookings")
+  reviews                 Review[]             @relation("CustomerReviews")
+  favourites              Favourite[]
+  notifications           Notification[]
+  messages                Message[]
+  customerConversations   Conversation[]       @relation("CustomerConversations")
+  verificationEventsActed VerificationEvent[]  @relation("VerificationActor")
+  bookingStateEventsActed BookingStateEvent[]  @relation("BookingStateActor")
+  documentsReviewed       VendorDocument[]     @relation("DocumentReviewer")
+  disputesAssigned        Dispute[]            @relation("DisputeAssignee")
+  auditLogs               AuditLog[]           @relation("AuditActor")
+  idempotencyKeys         IdempotencyKey[]
+  createdCompanies        Company[]            @relation("CompanyOwner")
+  companyMemberships      CompanyMember[]
+  quoteRequests           QuoteRequest[]       @relation("CustomerQuoteRequests")
+  checklistItemsCompleted EventChecklistItem[] @relation("ChecklistCompletedBy")
+
+  @@index([status])
+  @@map("users")
+}
+
+model UserRole {
+  userId    String   @db.Uuid
+  role      Role
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, role])
+  @@index([role])
+  @@map("user_roles")
+}
+
+model Profile {
+  userId      String   @id @db.Uuid
+  displayName String
+  avatarUrl   String?
+  locale      String   @default("en")
+  timezone    String   @default("Asia/Karachi")
+  prefs       Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+// ---------------------------------------------------------------------------
+// Marketplace configuration (data-driven)
+// ---------------------------------------------------------------------------
+
+model City {
+  id              String   @id @default(uuid()) @db.Uuid
+  slug            String   @unique
+  name            String
+  region          String?
+  isActive        Boolean  @default(true)
+  isLaunchEnabled Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  vendors   Vendor[]
+  events    Event[]
+  companies Company[]
+  sessions  EventSession[]
+
+  @@index([isActive, isLaunchEnabled])
+  @@map("cities")
+}
+
+model VendorCategory {
+  id              String   @id @default(uuid()) @db.Uuid
+  slug            String   @unique
+  name            String
+  description     String?
+  icon            String?
+  isActive        Boolean  @default(true)
+  isLaunchEnabled Boolean  @default(false)
+  sortOrder       Int      @default(0)
+  metadata        Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  subtypes             VendorSubtype[]
+  fieldDefinitions     CategoryFieldDefinition[]
+  vendors              Vendor[]
+  eventTypeSuggestions EventTypeCategorySuggestion[]
+
+  @@map("vendor_categories")
+}
+
+model VendorSubtype {
+  id         String   @id @default(uuid()) @db.Uuid
+  categoryId String   @db.Uuid
+  slug       String
+  name       String
+  isActive   Boolean  @default(true)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  category VendorCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  vendors  Vendor[]
+
+  @@map("vendor_subtypes")
+}
+
+model CategoryFieldDefinition {
+  id         String            @id @default(uuid()) @db.Uuid
+  categoryId String            @db.Uuid
+  key        String
+  label      String
+  dataType   CategoryFieldType
+  options    Json?
+  isRequired Boolean           @default(false)
+  validation Json?
+  sortOrder  Int               @default(0)
+  version    Int               @default(1)
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+
+  category VendorCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([categoryId, key])
+  @@map("category_field_definitions")
+}
+
+model EventType {
+  id              String   @id @default(uuid()) @db.Uuid
+  code            String   @unique
+  name            String
+  description     String?
+  icon            String?
+  isActive        Boolean  @default(true)
+  isLaunchEnabled Boolean  @default(false)
+  sortOrder       Int      @default(0)
+  metadata        Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  events              Event[]
+  categorySuggestions EventTypeCategorySuggestion[]
+  checklistItems      EventTypeChecklistItem[]
+
+  @@map("event_types")
+}
+
+model EventTypeCategorySuggestion {
+  id          String @id @default(uuid()) @db.Uuid
+  eventTypeId String @db.Uuid
+  categoryId  String @db.Uuid
+  sortOrder   Int    @default(0)
+
+  eventType EventType      @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
+  category  VendorCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([eventTypeId, categoryId])
+  @@map("event_type_category_suggestions")
+}
+
+model EventTypeChecklistItem {
+  id          String                 @id @default(uuid()) @db.Uuid
+  eventTypeId String                 @db.Uuid
+  kind        EventTypeChecklistKind @default(checklist)
+  label       String
+  notes       String?
+  isRequired  Boolean                @default(false)
+  sortOrder   Int                    @default(0)
+
+  eventType EventType @relation(fields: [eventTypeId], references: [id], onDelete: Cascade)
+
+  @@index([eventTypeId])
+  @@map("event_type_checklist_items")
+}
+
+// ---------------------------------------------------------------------------
+// Vendors
+// ---------------------------------------------------------------------------
+
+model Vendor {
+  id                 String             @id @default(uuid()) @db.Uuid
+  ownerUserId        String             @db.Uuid
+  categoryId         String             @db.Uuid
+  subtypeId          String?            @db.Uuid
+  cityId             String             @db.Uuid
+  businessName       String
+  slug               String             @unique
+  description        String?
+  addressLine        String?
+  lat                Decimal?           @db.Decimal(9, 6)
+  lng                Decimal?           @db.Decimal(9, 6)
+  phone              String?
+  phoneVerifiedAt    DateTime?
+  cnicHash           String?
+  fields             Json?
+  trustTier          TrustTier          @default(listed)
+  verificationStatus VerificationStatus @default(draft)
+  suspendedAt        DateTime?
+  suspendedReason    String?
+  ratingAvg          Decimal            @default(0) @db.Decimal(3, 2)
+  ratingCount        Int                @default(0)
+  rankingScore       Decimal            @default(0) @db.Decimal(10, 4)
+  deletedAt          DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  owner              User                 @relation("VendorOwner", fields: [ownerUserId], references: [id])
+  category           VendorCategory       @relation(fields: [categoryId], references: [id])
+  subtype            VendorSubtype?       @relation(fields: [subtypeId], references: [id])
+  city               City                 @relation(fields: [cityId], references: [id])
+  documents          VendorDocument[]
+  verificationEvents VerificationEvent[]
+  media              VendorMedia[]
+  packages           Package[]
+  availability       Availability[]
+  bookings           Booking[]
+  reviews            Review[]
+  favourites         Favourite[]
+  inquiries          Inquiry[]
+  quotes             Quote[]
+  subscriptions      VendorSubscription[]
+  conversations      Conversation[]
+  shortlists         EventShortlist[]
+  quoteInvites       QuoteRequestVendor[]
+
+  @@index([categoryId, verificationStatus, trustTier])
+  @@index([cityId])
+  @@index([ownerUserId])
+  @@index([cnicHash])
+  @@map("vendors")
+}
+
+model VendorDocument {
+  id              String          @id @default(uuid()) @db.Uuid
+  vendorId        String          @db.Uuid
+  kind            VendorDocKind
+  storagePath     String
+  mime            String
+  sizeBytes       Int
+  checksum        String?
+  reviewStatus    DocReviewStatus @default(pending)
+  reviewedBy      String?         @db.Uuid
+  reviewedAt      DateTime?
+  rejectionReason String?
+  reasonCode      String?
+  retentionUntil  DateTime?
+  deletedAt       DateTime?
+  createdAt       DateTime        @default(now())
+
+  vendor   Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  reviewer User?  @relation("DocumentReviewer", fields: [reviewedBy], references: [id])
+
+  @@index([vendorId])
+  @@map("vendor_documents")
+}
+
+model VerificationEvent {
+  id          String              @id @default(uuid()) @db.Uuid
+  vendorId    String              @db.Uuid
+  fromStatus  VerificationStatus?
+  toStatus    VerificationStatus
+  actorUserId String?             @db.Uuid
+  reasonCode  String?
+  reasonText  String?
+  createdAt   DateTime            @default(now())
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  actor  User?  @relation("VerificationActor", fields: [actorUserId], references: [id])
+
+  @@index([vendorId, createdAt])
+  @@map("verification_events")
+}
+
+model VendorMedia {
+  id          String    @id @default(uuid()) @db.Uuid
+  vendorId    String    @db.Uuid
+  storagePath String
+  kind        MediaKind @default(gallery)
+  caption     String?
+  sortOrder   Int       @default(0)
+  isPublic    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId])
+  @@map("vendor_media")
+}
+
+model Package {
+  id          String      @id @default(uuid()) @db.Uuid
+  vendorId    String      @db.Uuid
+  subtypeId   String?     @db.Uuid
+  name        String
+  description String?
+  pricingMode PricingMode @default(fixed)
+  priceAmount BigInt?
+  currency    String      @default("PKR") @db.Char(3)
+  capacity    Int?
+  minGuests   Int?
+  maxGuests   Int?
+  isActive    Boolean     @default(true)
+  deletedAt   DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  vendor     Vendor             @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  priceRules PackagePriceRule[]
+  bookings   Booking[]
+  shortlists EventShortlist[]
+  inquiries  Inquiry[]
+
+  @@index([vendorId, isActive])
+  @@map("packages")
+}
+
+model PackagePriceRule {
+  id        String   @id @default(uuid()) @db.Uuid
+  packageId String   @db.Uuid
+  startDate DateTime @db.Date
+  endDate   DateTime @db.Date
+  amount    BigInt
+  currency  String   @default("PKR") @db.Char(3)
+
+  package Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
+
+  @@unique([packageId, startDate, endDate])
+  @@map("package_price_rules")
+}
+
+model Availability {
+  id        String           @id @default(uuid()) @db.Uuid
+  vendorId  String           @db.Uuid
+  kind      AvailabilityKind
+  startAt   DateTime
+  endAt     DateTime
+  timezone  String           @default("Asia/Karachi")
+  note      String?
+  createdAt DateTime         @default(now())
+
+  vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+
+  @@index([vendorId, startAt, endAt])
+  @@map("availability")
+}
+
+model SubscriptionPlan {
+  id           String   @id @default(uuid()) @db.Uuid
+  code         String   @unique
+  name         String
+  priceAmount  BigInt
+  currency     String   @default("PKR") @db.Char(3)
+  entitlements Json?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  subscriptions VendorSubscription[]
+
+  @@map("subscription_plans")
+}
+
+model VendorSubscription {
+  id                 String             @id @default(uuid()) @db.Uuid
+  vendorId           String             @db.Uuid
+  planId             String             @db.Uuid
+  status             SubscriptionStatus @default(active)
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  featuredUntil      DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  vendor Vendor           @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  plan   SubscriptionPlan @relation(fields: [planId], references: [id])
+
+  @@index([vendorId, status])
+  @@map("vendor_subscriptions")
+}
+
+// ---------------------------------------------------------------------------
+// Companies / accounts
+// ---------------------------------------------------------------------------
+
+model Company {
+  id          String    @id @default(uuid()) @db.Uuid
+  ownerUserId String    @db.Uuid
+  name        String
+  slug        String    @unique
+  taxId       String?
+  taxIdType   String?
+  cityId      String?   @db.Uuid
+  logoUrl     String?
+  isVerified  Boolean   @default(false)
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  owner   User            @relation("CompanyOwner", fields: [ownerUserId], references: [id])
+  city    City?           @relation(fields: [cityId], references: [id])
+  members CompanyMember[]
+  events  Event[]
+
+  @@index([ownerUserId])
+  @@index([cityId])
+  @@map("companies")
+}
+
+model CompanyMember {
+  companyId String              @db.Uuid
+  userId    String              @db.Uuid
+  role      CompanyMemberRole   @default(member)
+  status    CompanyMemberStatus @default(active)
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([companyId, userId])
+  @@index([userId])
+  @@map("company_members")
+}
+
+// ---------------------------------------------------------------------------
+// Events, sessions, checklists
+// ---------------------------------------------------------------------------
+
+model Event {
+  id             String      @id @default(uuid()) @db.Uuid
+  customerUserId String      @db.Uuid
+  companyId      String?     @db.Uuid
+  typeId         String?     @db.Uuid
+  cityId         String?     @db.Uuid
+  title          String
+  description    String?
+  status         EventStatus @default(draft)
+  guestCount     Int?
+  budgetMin      BigInt?
+  budgetMax      BigInt?
+  currency       String      @default("PKR") @db.Char(3)
+  startsOn       DateTime?   @db.Date
+  endsOn         DateTime?   @db.Date
+  deletedAt      DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  customer       User                 @relation(fields: [customerUserId], references: [id])
+  company        Company?             @relation(fields: [companyId], references: [id])
+  type           EventType?           @relation(fields: [typeId], references: [id])
+  city           City?                @relation(fields: [cityId], references: [id])
+  sessions       EventSession[]
+  checklistItems EventChecklistItem[]
+
+  @@index([customerUserId])
+  @@index([companyId])
+  @@index([typeId])
+  @@index([cityId])
+  @@map("events")
+}
+
+model EventSession {
+  id         String   @id @default(uuid()) @db.Uuid
+  eventId    String   @db.Uuid
+  kind       String?
+  name       String?
+  startsAt   DateTime
+  endsAt     DateTime
+  timezone   String   @default("Asia/Karachi")
+  cityId     String?  @db.Uuid
+  venueText  String?
+  guestCount Int?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  event         Event            @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  city          City?            @relation(fields: [cityId], references: [id])
+  shortlists    EventShortlist[]
+  quoteRequests QuoteRequest[]
+  inquiries     Inquiry[]
+  bookings      Booking[]
+  conversations Conversation[]
+
+  @@index([eventId])
+  @@map("event_sessions")
+}
+
+model EventChecklistItem {
+  id                String                 @id @default(uuid()) @db.Uuid
+  eventId           String                 @db.Uuid
+  sourceItemId      String?                @db.Uuid
+  kind              EventTypeChecklistKind @default(checklist)
+  label             String
+  isRequired        Boolean                @default(false)
+  completedAt       DateTime?
+  completedByUserId String?                @db.Uuid
+  createdAt         DateTime               @default(now())
+
+  event       Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  completedBy User? @relation("ChecklistCompletedBy", fields: [completedByUserId], references: [id])
+
+  @@index([eventId])
+  @@map("event_checklist_items")
+}
+
+model EventShortlist {
+  id             String   @id @default(uuid()) @db.Uuid
+  eventSessionId String   @db.Uuid
+  vendorId       String   @db.Uuid
+  packageId      String?  @db.Uuid
+  createdAt      DateTime @default(now())
+
+  eventSession EventSession @relation(fields: [eventSessionId], references: [id], onDelete: Cascade)
+  vendor       Vendor       @relation(fields: [vendorId], references: [id])
+  package      Package?     @relation(fields: [packageId], references: [id])
+
+  @@unique([eventSessionId, vendorId])
+  @@map("event_shortlists")
+}
+
+// ---------------------------------------------------------------------------
+// Quote requests, inquiries, quotes
+// ---------------------------------------------------------------------------
+
+model QuoteRequest {
+  id              String             @id @default(uuid()) @db.Uuid
+  eventSessionId  String             @db.Uuid
+  customerUserId  String             @db.Uuid
+  title           String
+  message         String
+  status          QuoteRequestStatus @default(open)
+  contactUnlocked Boolean            @default(false)
+  idempotencyKey  String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  eventSession EventSession         @relation(fields: [eventSessionId], references: [id], onDelete: Cascade)
+  customer     User                 @relation("CustomerQuoteRequests", fields: [customerUserId], references: [id])
+  vendors      QuoteRequestVendor[]
+  inquiries    Inquiry[]
+
+  @@index([customerUserId])
+  @@index([eventSessionId])
+  @@map("quote_requests")
+}
+
+model QuoteRequestVendor {
+  id             String                   @id @default(uuid()) @db.Uuid
+  quoteRequestId String                   @db.Uuid
+  vendorId       String                   @db.Uuid
+  status         QuoteRequestVendorStatus @default(invited)
+  invitedAt      DateTime                 @default(now())
+  respondedAt    DateTime?
+
+  quoteRequest QuoteRequest @relation(fields: [quoteRequestId], references: [id], onDelete: Cascade)
+  vendor       Vendor       @relation(fields: [vendorId], references: [id])
+
+  @@unique([quoteRequestId, vendorId])
+  @@index([vendorId])
+  @@map("quote_request_vendors")
+}
+
+model Inquiry {
+  id             String        @id @default(uuid()) @db.Uuid
+  quoteRequestId String        @db.Uuid
+  eventSessionId String        @db.Uuid
+  vendorId       String        @db.Uuid
+  packageId      String?       @db.Uuid
+  message        String
+  status         InquiryStatus @default(open)
+  idempotencyKey String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  quoteRequest QuoteRequest @relation(fields: [quoteRequestId], references: [id], onDelete: Cascade)
+  eventSession EventSession @relation(fields: [eventSessionId], references: [id], onDelete: Cascade)
+  vendor       Vendor       @relation(fields: [vendorId], references: [id])
+  package      Package?     @relation(fields: [packageId], references: [id])
+  quotes       Quote[]
+
+  @@index([vendorId, status])
+  @@index([quoteRequestId])
+  @@map("inquiries")
+}
+
+model Quote {
+  id             String      @id @default(uuid()) @db.Uuid
+  inquiryId      String      @db.Uuid
+  vendorId       String      @db.Uuid
+  subtotalAmount BigInt
+  currency       String      @default("PKR") @db.Char(3)
+  expiresAt      DateTime?
+  terms          String?
+  status         QuoteStatus @default(sent)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  inquiry  Inquiry     @relation(fields: [inquiryId], references: [id], onDelete: Cascade)
+  vendor   Vendor      @relation(fields: [vendorId], references: [id])
+  items    QuoteItem[]
+  bookings Booking[]
+
+  @@index([inquiryId])
+  @@map("quotes")
+}
+
+model QuoteItem {
+  id         String @id @default(uuid()) @db.Uuid
+  quoteId    String @db.Uuid
+  label      String
+  quantity   Int    @default(1)
+  unitAmount BigInt
+  amount     BigInt
+
+  quote Quote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+
+  @@index([quoteId])
+  @@map("quote_items")
+}
+
+// ---------------------------------------------------------------------------
+// Bookings
+// ---------------------------------------------------------------------------
+
+model Booking {
+  id             String        @id @default(uuid()) @db.Uuid
+  customerUserId String        @db.Uuid
+  vendorId       String        @db.Uuid
+  eventSessionId String        @db.Uuid
+  packageId      String?       @db.Uuid
+  quoteId        String?       @db.Uuid
+  startAt        DateTime
+  endAt          DateTime
+  timezone       String        @default("Asia/Karachi")
+  status         BookingStatus @default(requested)
+  agreedAmount   BigInt
+  currency       String        @default("PKR") @db.Char(3)
+  depositAmount  BigInt        @default(0)
+  idempotencyKey String?
+  deletedAt      DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  customer      User                @relation("CustomerBookings", fields: [customerUserId], references: [id])
+  vendor        Vendor              @relation(fields: [vendorId], references: [id])
+  eventSession  EventSession        @relation(fields: [eventSessionId], references: [id])
+  package       Package?            @relation(fields: [packageId], references: [id])
+  quote         Quote?              @relation(fields: [quoteId], references: [id])
+  stateEvents   BookingStateEvent[]
+  payments      Payment[]
+  review        Review?
+  disputes      Dispute[]
+  ledgerEntries LedgerEntry[]
+  refunds       Refund[]
+
+  @@index([customerUserId])
+  @@index([vendorId, status, startAt])
+  @@map("bookings")
+}
+
+model BookingStateEvent {
+  id          String         @id @default(uuid()) @db.Uuid
+  bookingId   String         @db.Uuid
+  fromStatus  BookingStatus?
+  toStatus    BookingStatus
+  actorUserId String?        @db.Uuid
+  reason      String?
+  createdAt   DateTime       @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  actor   User?   @relation("BookingStateActor", fields: [actorUserId], references: [id])
+
+  @@index([bookingId, createdAt])
+  @@map("booking_state_events")
+}
+
+// ---------------------------------------------------------------------------
+// Payments and ledger
+// ---------------------------------------------------------------------------
+
+model Payment {
+  id             String        @id @default(uuid()) @db.Uuid
+  bookingId      String        @db.Uuid
+  provider       String        @default("stub")
+  providerRef    String?       @unique
+  kind           PaymentKind
+  amount         BigInt
+  currency       String        @default("PKR") @db.Char(3)
+  status         PaymentStatus @default(pending)
+  idempotencyKey String?       @unique
+  raw            Json?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  booking       Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  ledgerEntries LedgerEntry[]
+  refunds       Refund[]
+
+  @@index([bookingId])
+  @@map("payments")
+}
+
+model LedgerEntry {
+  id        String          @id @default(uuid()) @db.Uuid
+  paymentId String?         @db.Uuid
+  bookingId String          @db.Uuid
+  account   String
+  direction LedgerDirection
+  amount    BigInt
+  currency  String          @default("PKR") @db.Char(3)
+  entryAt   DateTime        @default(now())
+  createdAt DateTime        @default(now())
+
+  payment Payment? @relation(fields: [paymentId], references: [id])
+  booking Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+  @@map("ledger_entries")
+}
+
+model Refund {
+  id             String        @id @default(uuid()) @db.Uuid
+  paymentId      String        @db.Uuid
+  bookingId      String        @db.Uuid
+  amount         BigInt
+  currency       String        @default("PKR") @db.Char(3)
+  status         PaymentStatus @default(pending)
+  reason         String?
+  idempotencyKey String?       @unique
+  createdAt      DateTime      @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId])
+  @@map("refunds")
+}
+
+// ---------------------------------------------------------------------------
+// Reviews, favourites, disputes
+// ---------------------------------------------------------------------------
+
+model Review {
+  id               String           @id @default(uuid()) @db.Uuid
+  bookingId        String           @unique @db.Uuid
+  customerUserId   String           @db.Uuid
+  vendorId         String           @db.Uuid
+  rating           Int
+  text             String?
+  moderationStatus ModerationStatus @default(pending)
+  createdAt        DateTime         @default(now())
+
+  booking  Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  customer User    @relation("CustomerReviews", fields: [customerUserId], references: [id])
+  vendor   Vendor  @relation(fields: [vendorId], references: [id])
+
+  @@index([vendorId, moderationStatus])
+  @@map("reviews")
+}
+
+model Favourite {
+  id             String   @id @default(uuid()) @db.Uuid
+  customerUserId String   @db.Uuid
+  vendorId       String   @db.Uuid
+  createdAt      DateTime @default(now())
+
+  customer User   @relation(fields: [customerUserId], references: [id], onDelete: Cascade)
+  vendor   Vendor @relation(fields: [vendorId], references: [id])
+
+  @@unique([customerUserId, vendorId])
+  @@map("favourites")
+}
+
+model Dispute {
+  id         String        @id @default(uuid()) @db.Uuid
+  bookingId  String        @db.Uuid
+  reason     String
+  status     DisputeStatus @default(open)
+  assignedTo String?       @db.Uuid
+  resolution String?
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  booking  Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  assignee User?   @relation("DisputeAssignee", fields: [assignedTo], references: [id])
+
+  @@index([bookingId])
+  @@map("disputes")
+}
+
+// ---------------------------------------------------------------------------
+// Messaging and notifications
+// ---------------------------------------------------------------------------
+
+model Conversation {
+  id             String    @id @default(uuid()) @db.Uuid
+  customerUserId String    @db.Uuid
+  vendorId       String    @db.Uuid
+  eventSessionId String?   @db.Uuid
+  lastMessageAt  DateTime?
+  createdAt      DateTime  @default(now())
+
+  customer     User          @relation("CustomerConversations", fields: [customerUserId], references: [id], onDelete: Cascade)
+  vendor       Vendor        @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  eventSession EventSession? @relation(fields: [eventSessionId], references: [id])
+  messages     Message[]
+
+  @@index([customerUserId])
+  @@index([vendorId])
+  @@map("conversations")
+}
+
+model Message {
+  id             String    @id @default(uuid()) @db.Uuid
+  conversationId String    @db.Uuid
+  senderUserId   String    @db.Uuid
+  body           String
+  attachmentRef  String?
+  readAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderUserId], references: [id])
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+model Notification {
+  id                  String    @id @default(uuid()) @db.Uuid
+  userId              String    @db.Uuid
+  type                String
+  payload             Json?
+  readAt              DateTime?
+  deliveredEmailAt    DateTime?
+  deliveredPushAt     DateTime?
+  deliveredWhatsAppAt DateTime?
+  createdAt           DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+// ---------------------------------------------------------------------------
+// Operations
+// ---------------------------------------------------------------------------
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorUserId String?  @db.Uuid
+  action      String
+  targetType  String
+  targetId    String?
+  diff        Json?
+  ip          String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+
+  actor User? @relation("AuditActor", fields: [actorUserId], references: [id])
+
+  @@index([targetType, targetId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model IdempotencyKey {
+  id           String   @id @default(uuid()) @db.Uuid
+  scope        String
+  key          String
+  userId       String?  @db.Uuid
+  requestHash  String?
+  resourceType String?
+  resourceId   String?
+  createdAt    DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@unique([scope, key, userId])
+  @@map("idempotency_keys")
+}
+
+model RejectionReason {
+  id          String         @id @default(uuid()) @db.Uuid
+  code        String         @unique
+  scope       RejectionScope
+  label       String
+  description String?
+  isActive    Boolean        @default(true)
+  sortOrder   Int            @default(0)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@map("rejection_reasons")
+}
+
+model PlatformSetting {
+  key             String   @id
+  value           Json
+  description     String?
+  updatedByUserId String?  @db.Uuid
+  updatedAt       DateTime @updatedAt
+
+  @@map("platform_settings")
+}
+
+model RefundRule {
+  id             String   @id @default(uuid()) @db.Uuid
+  code           String   @unique
+  label          String
+  trigger        String
+  refundPercent  Int      @default(0)
+  advancePercent Int?
+  isActive       Boolean  @default(true)
+  metadata       Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@map("refund_rules")
+}

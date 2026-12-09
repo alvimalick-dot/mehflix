@@ -1,0 +1,78 @@
+import { Router } from "express";
+import { z } from "zod";
+import { asyncHandler } from "../../lib/asyncHandler";
+import { authenticate } from "../../middleware/auth";
+import { validateBody, validateParams, validateQuery } from "../../middleware/validate";
+import { uuidSchema } from "@mehflix/shared";
+import * as svc from "./booking.service";
+
+const router = Router();
+router.use(authenticate);
+
+const bookingIdParam = z.object({ bookingId: uuidSchema });
+
+const createBookingBody = z.object({
+  vendorId: uuidSchema,
+  eventSessionId: uuidSchema,
+  packageId: uuidSchema.optional(),
+  quoteId: uuidSchema.optional(),
+  startAt: z.string().datetime(),
+  endAt: z.string().datetime(),
+  timezone: z.string().default("Asia/Karachi"),
+  agreedAmount: z.number().int().positive(),
+  idempotencyKey: z.string().max(128).optional(),
+});
+
+router.get("/", validateQuery(z.object({ role: z.enum(["customer", "vendor"]).default("customer") })), asyncHandler(async (req, res) => {
+  const q = req.query as { role: "customer" | "vendor" };
+  res.json(await svc.listBookings(req.auth!.userId, q.role));
+}));
+
+router.post("/", validateBody(createBookingBody), asyncHandler(async (req, res) => {
+  res.status(201).json(await svc.createBooking(req.auth!.userId, req.body));
+}));
+
+router.get("/:bookingId", validateParams(bookingIdParam), asyncHandler(async (req, res) => {
+  res.json(await svc.getBooking(req.auth!.userId, req.params.bookingId));
+}));
+
+router.post("/:bookingId/transition", validateParams(bookingIdParam), validateBody(z.object({ status: z.string(), reason: z.string().optional() })), asyncHandler(async (req, res) => {
+  res.json(await svc.transitionBooking(req.auth!.userId, req.params.bookingId, req.body.status, req.body.reason));
+}));
+
+// Quote requests
+router.get("/quote-requests", asyncHandler(async (req, res) => {
+  res.json(await svc.listQuoteRequests(req.auth!.userId));
+}));
+
+router.post("/quote-requests", validateBody(z.object({
+  eventSessionId: uuidSchema,
+  title: z.string().trim().min(2).max(200),
+  message: z.string().trim().min(10).max(2000),
+  vendorIds: z.array(uuidSchema).min(1).max(10),
+  idempotencyKey: z.string().max(128).optional(),
+})), asyncHandler(async (req, res) => {
+  res.status(201).json(await svc.createQuoteRequest(req.auth!.userId, req.body));
+}));
+
+// Quotes
+router.post("/inquiries/:inquiryId/quotes", validateParams(z.object({ inquiryId: uuidSchema })), validateBody(z.object({
+  subtotalAmount: z.number().int().positive(),
+  currency: z.string().length(3).default("PKR"),
+  expiresAt: z.string().datetime().optional(),
+  terms: z.string().max(2000).optional(),
+  items: z.array(z.object({
+    label: z.string().trim().min(1).max(200),
+    quantity: z.number().int().positive(),
+    unitAmount: z.number().int().nonnegative(),
+    amount: z.number().int().nonnegative(),
+  })).min(1),
+})), asyncHandler(async (req, res) => {
+  res.status(201).json(await svc.submitQuote(req.auth!.userId, req.params.inquiryId, req.body));
+}));
+
+router.post("/quotes/:quoteId/accept", validateParams(z.object({ quoteId: uuidSchema })), asyncHandler(async (req, res) => {
+  res.json(await svc.acceptQuote(req.auth!.userId, req.params.quoteId));
+}));
+
+export default router;

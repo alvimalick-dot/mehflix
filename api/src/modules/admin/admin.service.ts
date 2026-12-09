@@ -1,0 +1,205 @@
+import { prisma } from "../../config/prisma";
+import { supabaseAdmin } from "../../config/supabase";
+import { env } from "../../config/env";
+import { canTransition, VERIFICATION_TRANSITIONS } from "@mehflix/shared";
+import { BadRequestError, NotFoundError, UnprocessableError } from "../../lib/errors";
+import { notify } from "../../lib/notify";
+import { audit } from "../../lib/audit";
+import { vendorPrivateInclude, toPrivateVendor } from "../vendors/vendor.serialize";
+
+export async function listVendorQueue(query: {
+  status?: string; q?: string; page: number; pageSize: number;
+}) {
+  const where = {
+    deletedAt: null,
+    ...(query.status && { verificationStatus: query.status as never }),
+    ...(query.q && {
+      OR: [
+        { businessName: { contains: query.q, mode: "insensitive" as const } },
+        { owner: { email: { contains: query.q, mode: "insensitive" as const } } },
+      ],
+    }),
+  };
+  const [total, vendors] = await Promise.all([
+    prisma.vendor.count({ where }),
+    prisma.vendor.findMany({
+      where,
+      include: vendorPrivateInclude,
+      orderBy: { createdAt: "desc" },
+      skip: (query.page - 1) * query.pageSize,
+      take: query.pageSize,
+    }),
+  ]);
+  return { total, page: query.page, pageSize: query.pageSize, data: vendors.map(toPrivateVendor) };
+}
+
+export async function getVendorAdmin(vendorId: string) {
+  const vendor = await prisma.vendor.findUnique({ where: { id: vendorId }, include: vendorPrivateInclude });
+  if (!vendor) throw new NotFoundError("Vendor not found.");
+  return toPrivateVendor(vendor);
+}
+
+export async function reviewVendor(actorUserId: string, vendorId: string, input: {
+  action: "start_review" | "approve" | "reject" | "needs_more_info";
+  reasonCode?: string; reasonText?: string;
+}) {
+  const vendor = await prisma.vendor.findUnique({ where: { id: vendorId } });
+  if (!vendor) throw new NotFoundError("Vendor not found.");
+
+  const transitionMap: Record<string, string> = {
+    start_review: "under_review",
+    approve: "approved",
+    reject: "rejected",
+    needs_more_info: "needs_more_info",
+  };
+  const toStatus = transitionMap[input.action] as keyof typeof VERIFICATION_TRANSITIONS;
+  const fromStatus = vendor.verificationStatus as keyof typeof VERIFICATION_TRANSITIONS;
+
+  if (!canTransition(VERIFICATION_TRANSITIONS, fromStatus, toStatus)) {
+    throw new UnprocessableError(`Cannot transition from ${fromStatus} to ${toStatus}.`);
+  }
+
+  if (input.action === "reject" && !input.reasonCode) {
+    throw new BadRequestError("A rejection reason code is required.");
+  }
+  if (input.action === "needs_more_info" && !input.reasonText) {
+    throw new BadRequestError("Explain what additional information is required.");
+  }
+
+  const trustTier = input.action === "approve" ? "verified" : vendor.trustTier;
+
+  await prisma.vendor.update({
+    where: { id: vendorId },
+    data: { verificationStatus: toStatus, trustTier },
+  });
+
+  await prisma.verificationEvent.create({
+    data: {
+      vendorId,
+      fromStatus: vendor.verificationStatus,
+      toStatus,
+      actorUserId,
+      reasonCode: input.reasonCode ?? null,
+      reasonText: input.reasonText ?? null,
+    },
+  });
+
+  await audit(actorUserId, `vendor.${input.action}`, "vendor", vendorId, { reasonCode: input.reasonCode });
+  await notify({ userId: vendor.ownerUserId, type: `vendor.${input.action}`, payload: { vendorId, reasonCode: input.reasonCode, reasonText: input.reasonText } });
+
+  return getVendorAdmin(vendorId);
+}
+
+export async function suspendVendor(actorUserId: string, vendorId: string, input: { suspended: boolean; reason?: string }) {
+  const vendor = await prisma.vendor.findUnique({ where: { id: vendorId } });
+  if (!vendor) throw new NotFoundError("Vendor not found.");
+
+  await prisma.vendor.update({
+    where: { id: vendorId },
+    data: {
+      suspendedAt: input.suspended ? new Date() : null,
+      suspendedReason: input.suspended ? (input.reason ?? null) : null,
+    },
+  });
+
+  await audit(actorUserId, input.suspended ? "vendor.suspended" : "vendor.unsuspended", "vendor", vendorId);
+  await notify({ userId: vendor.ownerUserId, type: input.suspended ? "vendor.suspended" : "vendor.unsuspended", payload: { vendorId } });
+  return { suspended: input.suspended };
+}
+
+export async function getSignedDocUrl(vendorId: string, docId: string) {
+  const doc = await prisma.vendorDocument.findUnique({ where: { id: docId } });
+  if (!doc || doc.vendorId !== vendorId) throw new NotFoundError("Document not found.");
+  const { data, error } = await supabaseAdmin.storage
+    .from(env.SUPABASE_DOCUMENTS_BUCKET)
+    .createSignedUrl(doc.storagePath, 300);
+  if (error || !data) throw new BadRequestError("Could not generate signed URL.");
+  return { url: data.signedUrl, expiresIn: 300 };
+}
+
+// Users
+export async function listUsers(query: { q?: string; page: number; pageSize: number }) {
+  const where = query.q
+    ? { OR: [{ email: { contains: query.q, mode: "insensitive" as const } }, { profile: { displayName: { contains: query.q, mode: "insensitive" as const } } }] }
+    : {};
+  const [total, users] = await Promise.all([
+    prisma.user.count({ where }),
+    prisma.user.findMany({
+      where,
+      include: { roles: true, profile: true },
+      orderBy: { createdAt: "desc" },
+      skip: (query.page - 1) * query.pageSize,
+      take: query.pageSize,
+    }),
+  ]);
+  return { total, page: query.page, pageSize: query.pageSize, data: users };
+}
+
+export async function listAuditLogs(query: { page: number; pageSize: number }) {
+  const [total, logs] = await Promise.all([
+    prisma.auditLog.count(),
+    prisma.auditLog.findMany({
+      orderBy: { createdAt: "desc" },
+      skip: (query.page - 1) * query.pageSize,
+      take: query.pageSize,
+    }),
+  ]);
+  return { total, page: query.page, pageSize: query.pageSize, data: logs };
+}
+
+// Config management
+export async function upsertCity(actorUserId: string, data: { slug: string; name: string; region?: string; isActive?: boolean; isLaunchEnabled?: boolean }) {
+  const city = await prisma.city.upsert({
+    where: { slug: data.slug },
+    update: { name: data.name, region: data.region ?? null, isActive: data.isActive ?? true, isLaunchEnabled: data.isLaunchEnabled ?? false },
+    create: { slug: data.slug, name: data.name, region: data.region ?? null, isActive: data.isActive ?? true, isLaunchEnabled: data.isLaunchEnabled ?? false },
+  });
+  await audit(actorUserId, "city.upsert", "city", city.id);
+  return city;
+}
+
+export async function upsertCategory(actorUserId: string, data: { slug: string; name: string; description?: string; icon?: string; isActive?: boolean; isLaunchEnabled?: boolean; sortOrder?: number }) {
+  const cat = await prisma.vendorCategory.upsert({
+    where: { slug: data.slug },
+    update: { name: data.name, description: data.description ?? null, icon: data.icon ?? null, isActive: data.isActive ?? true, isLaunchEnabled: data.isLaunchEnabled ?? false, sortOrder: data.sortOrder ?? 0 },
+    create: { slug: data.slug, name: data.name, description: data.description ?? null, icon: data.icon ?? null, isActive: data.isActive ?? true, isLaunchEnabled: data.isLaunchEnabled ?? false, sortOrder: data.sortOrder ?? 0 },
+  });
+  await audit(actorUserId, "category.upsert", "vendor_category", cat.id);
+  return cat;
+}
+
+export async function upsertEventType(actorUserId: string, data: { code: string; name: string; description?: string; icon?: string; isActive?: boolean; isLaunchEnabled?: boolean; sortOrder?: number }) {
+  const et = await prisma.eventType.upsert({
+    where: { code: data.code },
+    update: { name: data.name, description: data.description ?? null, icon: data.icon ?? null, isActive: data.isActive ?? true, isLaunchEnabled: data.isLaunchEnabled ?? false, sortOrder: data.sortOrder ?? 0 },
+    create: { code: data.code, name: data.name, description: data.description ?? null, icon: data.icon ?? null, isActive: data.isActive ?? true, isLaunchEnabled: data.isLaunchEnabled ?? false, sortOrder: data.sortOrder ?? 0 },
+  });
+  await audit(actorUserId, "event_type.upsert", "event_type", et.id);
+  return et;
+}
+
+export async function upsertCategoryField(actorUserId: string, categoryId: string, data: {
+  key: string; label: string; dataType: string; isRequired?: boolean; options?: unknown; validation?: unknown; sortOrder?: number;
+}) {
+  const field = await prisma.categoryFieldDefinition.upsert({
+    where: { categoryId_key: { categoryId, key: data.key } },
+    update: { label: data.label, isRequired: data.isRequired ?? false, options: data.options as never, validation: data.validation as never, sortOrder: data.sortOrder ?? 0 },
+    create: { categoryId, key: data.key, label: data.label, dataType: data.dataType as never, isRequired: data.isRequired ?? false, options: data.options as never, validation: data.validation as never, sortOrder: data.sortOrder ?? 0 },
+  });
+  await audit(actorUserId, "category_field.upsert", "category_field_definition", field.id);
+  return field;
+}
+
+export async function getPlatformSettings() {
+  return prisma.platformSetting.findMany({ orderBy: { key: "asc" } });
+}
+
+export async function updatePlatformSetting(actorUserId: string, key: string, value: unknown) {
+  const setting = await prisma.platformSetting.upsert({
+    where: { key },
+    update: { value: value as never, updatedByUserId: actorUserId },
+    create: { key, value: value as never, updatedByUserId: actorUserId },
+  });
+  await audit(actorUserId, "platform_setting.update", "platform_setting", key, { value });
+  return setting;
+}

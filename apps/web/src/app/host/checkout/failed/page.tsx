@@ -1,0 +1,43 @@
+import type { Metadata } from "next";
+import { ButtonLink, Display, PageHeader } from "@/components/ui";
+import { ScreenLabel, StickyActions } from "@/components/host-quotes/bits";
+import { pkr } from "@/lib/cn";
+import { bookingById } from "@/lib/mock-host-bookings";
+
+export const metadata: Metadata = { title: "Payment didn’t go through · MEHFLIX" };
+
+export default async function PaymentFailedPage({ searchParams }: { searchParams: Promise<{ booking?: string }> }) {
+  const { booking: bookingId } = await searchParams;
+  const booking = bookingById(bookingId ?? "MF-204") ?? bookingById("MF-204")!;
+  const retry = `/host/checkout?quote=${booking.quoteId}`;
+
+  return (
+    <>
+      <ScreenLabel>06 / Payment failure</ScreenLabel>
+      <PageHeader
+        crumbs={[{ label: "Bookings", href: "/host/bookings" }, { label: "Payment" }]}
+        title="Payment didn’t go through"
+        subtitle={`Booking #${booking.id}`}
+      />
+      <section role="alert" className="mx-auto flex max-w-206.25 flex-col items-center border border-line bg-white px-6 py-12 text-center md:py-14">
+        <span aria-hidden className="font-display text-[3.5rem] leading-none text-error">
+          !
+        </span>
+        <Display as="h2" className="mt-6 text-[1.6rem] md:text-[2rem]">
+          Your booking isn&rsquo;t confirmed yet
+        </Display>
+        <p className="mt-3 font-bold tnum md:hidden">{pkr(booking.advance)} advance</p>
+        <p className="mt-3 text-muted">Retry the payment or choose a different method.</p>
+        <ButtonLink href={retry} className="mt-10 hidden min-w-62 md:inline-flex">
+          Choose payment method
+        </ButtonLink>
+      </section>
+      <StickyActions className="md:hidden">
+        <ButtonLink href={`/host/bookings/${booking.id}/confirmed`}>Try again</ButtonLink>
+        <ButtonLink href={retry} variant="secondary">
+          Change method
+        </ButtonLink>
+      </StickyActions>
+    </>
+  );
+}

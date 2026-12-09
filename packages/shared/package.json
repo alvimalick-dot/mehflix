@@ -1,0 +1,22 @@
+{
+  "name": "@mehflix/shared",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared Zod contracts, enums, constants, money and state machines for Mehflix",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "clean": "rimraf dist"
+  },
+  "dependencies": {
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "rimraf": "^6.0.1",
+    "typescript": "^5.6.3"
+  }
+}

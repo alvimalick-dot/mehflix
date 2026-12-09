@@ -1,0 +1,97 @@
+import { Router } from "express";
+import { z } from "zod";
+import { asyncHandler } from "../../lib/asyncHandler";
+import { authenticate, requireRole } from "../../middleware/auth";
+import { validateBody, validateParams, validateQuery } from "../../middleware/validate";
+import { uuidSchema, paginationSchema } from "@mehflix/shared";
+import { vendorQueueQuerySchema, vendorReviewSchema, vendorSuspensionSchema } from "@mehflix/shared";
+import * as svc from "./admin.service";
+import * as reviews from "../reviews/reviews.service";
+import * as disputes from "../disputes/disputes.service";
+
+const router = Router();
+router.use(authenticate, requireRole("reviewer", "super_admin"));
+
+const vendorIdParam = z.object({ vendorId: uuidSchema });
+
+// Verification queue
+router.get("/vendors", validateQuery(vendorQueueQuerySchema), asyncHandler(async (req, res) => {
+  res.json(await svc.listVendorQueue(req.query as never));
+}));
+
+router.get("/vendors/:vendorId", validateParams(vendorIdParam), asyncHandler(async (req, res) => {
+  res.json(await svc.getVendorAdmin(req.params.vendorId));
+}));
+
+router.post("/vendors/:vendorId/review", validateParams(vendorIdParam), validateBody(vendorReviewSchema), asyncHandler(async (req, res) => {
+  res.json(await svc.reviewVendor(req.auth!.userId, req.params.vendorId, req.body));
+}));
+
+router.post("/vendors/:vendorId/suspend", validateParams(vendorIdParam), validateBody(vendorSuspensionSchema), asyncHandler(async (req, res) => {
+  res.json(await svc.suspendVendor(req.auth!.userId, req.params.vendorId, req.body));
+}));
+
+router.get("/vendors/:vendorId/documents/:docId/url", validateParams(vendorIdParam.extend({ docId: uuidSchema })), asyncHandler(async (req, res) => {
+  res.json(await svc.getSignedDocUrl(req.params.vendorId, req.params.docId));
+}));
+
+// Users
+router.get("/users", validateQuery(paginationSchema.extend({ q: z.string().optional() })), asyncHandler(async (req, res) => {
+  res.json(await svc.listUsers(req.query as never));
+}));
+
+// Audit logs
+router.get("/audit-logs", validateQuery(paginationSchema), asyncHandler(async (req, res) => {
+  res.json(await svc.listAuditLogs(req.query as never));
+}));
+
+// Review moderation
+router.get("/reviews", validateQuery(paginationSchema.extend({ status: z.enum(["pending", "published", "rejected"]).optional() })), asyncHandler(async (req, res) => {
+  res.json(await reviews.listReviewsForModeration(req.query as never));
+}));
+
+router.post("/reviews/:reviewId/moderate", validateParams(z.object({ reviewId: uuidSchema })), validateBody(z.object({ action: z.enum(["publish", "reject"]) })), asyncHandler(async (req, res) => {
+  res.json(await reviews.moderateReview(req.auth!.userId, req.params.reviewId, req.body.action));
+}));
+
+// Dispute queue
+router.get("/disputes", validateQuery(paginationSchema.extend({ status: z.enum(["open", "under_review", "resolved", "rejected"]).optional() })), asyncHandler(async (req, res) => {
+  res.json(await disputes.listDisputesForAdmin(req.query as never));
+}));
+
+router.patch("/disputes/:disputeId", validateParams(z.object({ disputeId: uuidSchema })), validateBody(z.object({
+  status: z.enum(["open", "under_review", "resolved", "rejected"]).optional(),
+  resolution: z.string().trim().max(2000).optional(),
+  assignedTo: uuidSchema.nullable().optional(),
+})), asyncHandler(async (req, res) => {
+  res.json(await disputes.updateDispute(req.auth!.userId, req.params.disputeId, req.body));
+}));
+
+// Config — super_admin only below
+router.use(requireRole("super_admin"));
+
+router.post("/cities", validateBody(z.object({ slug: z.string(), name: z.string(), region: z.string().optional(), isActive: z.boolean().optional(), isLaunchEnabled: z.boolean().optional() })), asyncHandler(async (req, res) => {
+  res.json(await svc.upsertCity(req.auth!.userId, req.body));
+}));
+
+router.post("/categories", validateBody(z.object({ slug: z.string(), name: z.string(), description: z.string().optional(), icon: z.string().optional(), isActive: z.boolean().optional(), isLaunchEnabled: z.boolean().optional(), sortOrder: z.number().optional() })), asyncHandler(async (req, res) => {
+  res.json(await svc.upsertCategory(req.auth!.userId, req.body));
+}));
+
+router.post("/event-types", validateBody(z.object({ code: z.string(), name: z.string(), description: z.string().optional(), icon: z.string().optional(), isActive: z.boolean().optional(), isLaunchEnabled: z.boolean().optional(), sortOrder: z.number().optional() })), asyncHandler(async (req, res) => {
+  res.json(await svc.upsertEventType(req.auth!.userId, req.body));
+}));
+
+router.post("/categories/:categoryId/fields", validateParams(z.object({ categoryId: uuidSchema })), validateBody(z.object({ key: z.string(), label: z.string(), dataType: z.enum(["text", "number", "boolean", "select", "multiselect"]), isRequired: z.boolean().optional(), options: z.unknown().optional(), validation: z.unknown().optional(), sortOrder: z.number().optional() })), asyncHandler(async (req, res) => {
+  res.json(await svc.upsertCategoryField(req.auth!.userId, req.params.categoryId, req.body));
+}));
+
+router.get("/settings", asyncHandler(async (_req, res) => {
+  res.json(await svc.getPlatformSettings());
+}));
+
+router.patch("/settings/:key", validateParams(z.object({ key: z.string() })), validateBody(z.object({ value: z.unknown() })), asyncHandler(async (req, res) => {
+  res.json(await svc.updatePlatformSetting(req.auth!.userId, req.params.key, req.body.value));
+}));
+
+export default router;

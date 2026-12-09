@@ -1,0 +1,348 @@
+import { Prisma } from "@prisma/client";
+import { prisma } from "../../config/prisma";
+import { canTransition, BOOKING_TRANSITIONS } from "@mehflix/shared";
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnprocessableError } from "../../lib/errors";
+import { notify } from "../../lib/notify";
+import { audit } from "../../lib/audit";
+
+const bookingInclude = {
+  vendor: { include: { category: true, city: true } },
+  eventSession: true,
+  package: true,
+  quote: { include: { items: true } },
+  stateEvents: { orderBy: { createdAt: "desc" as const }, take: 10 },
+  payments: { orderBy: { createdAt: "desc" as const } },
+} satisfies Prisma.BookingInclude;
+
+type BookingFull = Prisma.BookingGetPayload<{ include: typeof bookingInclude }>;
+
+const RETRYABLE_DB_CODES = ["40P01", "40001"] as const;
+
+function dbErrorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function isBookingOverlapConflict(err: unknown): boolean {
+  const text = dbErrorText(err);
+  return text.includes("bookings_no_overlap") || text.includes("23P01");
+}
+
+function isRetryableDbError(err: unknown): boolean {
+  const text = dbErrorText(err);
+  return (
+    RETRYABLE_DB_CODES.some((code) => text.includes(code)) ||
+    /deadlock detected|could not serialize access/i.test(text)
+  );
+}
+
+async function retryTransient<T>(operation: () => Promise<T>, attempts = 5): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await operation();
+    } catch (err) {
+      if (attempt >= attempts || !isRetryableDbError(err)) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 10 * attempt + Math.floor(Math.random() * 15)));
+    }
+  }
+}
+
+async function getDepositAmount(agreedAmount: number): Promise<bigint> {
+  const setting = await prisma.platformSetting.findUnique({ where: { key: "protected_advance_percent" } });
+  const pct = typeof setting?.value === "number" ? setting.value : 20;
+  return BigInt(Math.round((agreedAmount * pct) / 100));
+}
+
+function serialize(b: BookingFull) {
+  return {
+    id: b.id,
+    status: b.status,
+    startAt: b.startAt,
+    endAt: b.endAt,
+    timezone: b.timezone,
+    agreedAmount: b.agreedAmount.toString(),
+    depositAmount: b.depositAmount.toString(),
+    currency: b.currency,
+    vendor: { id: b.vendor.id, businessName: b.vendor.businessName, slug: b.vendor.slug, category: b.vendor.category.name, city: b.vendor.city.name },
+    eventSession: { id: b.eventSession.id, name: b.eventSession.name, startsAt: b.eventSession.startsAt },
+    package: b.package ? { id: b.package.id, name: b.package.name } : null,
+    quote: b.quote ? { id: b.quote.id, subtotalAmount: b.quote.subtotalAmount.toString(), items: b.quote.items } : null,
+    stateEvents: b.stateEvents,
+    payments: b.payments.map((p) => ({ id: p.id, kind: p.kind, amount: p.amount.toString(), status: p.status, createdAt: p.createdAt })),
+    createdAt: b.createdAt,
+  };
+}
+
+export async function listBookings(userId: string, role: "customer" | "vendor") {
+  const where = role === "vendor"
+    ? { vendor: { ownerUserId: userId }, deletedAt: null }
+    : { customerUserId: userId, deletedAt: null };
+
+  const bookings = await prisma.booking.findMany({
+    where,
+    include: bookingInclude,
+    orderBy: { createdAt: "desc" },
+  });
+  return bookings.map(serialize);
+}
+
+export async function getBooking(userId: string, bookingId: string) {
+  const booking = await prisma.booking.findUnique({ where: { id: bookingId }, include: bookingInclude });
+  if (!booking || booking.deletedAt) throw new NotFoundError("Booking not found.");
+  const isCustomer = booking.customerUserId === userId;
+  const isVendor = booking.vendor.ownerUserId === userId;
+  if (!isCustomer && !isVendor) throw new ForbiddenError();
+  return serialize(booking);
+}
+
+export async function createBooking(userId: string, input: {
+  vendorId: string; eventSessionId: string; packageId?: string; quoteId?: string;
+  startAt: string; endAt: string; timezone?: string; agreedAmount: number; idempotencyKey?: string;
+}) {
+  // Idempotency check
+  if (input.idempotencyKey) {
+    const existing = await prisma.idempotencyKey.findUnique({
+      where: { scope_key_userId: { scope: "booking", key: input.idempotencyKey, userId } },
+    });
+    if (existing?.resourceId) {
+      const b = await prisma.booking.findUnique({ where: { id: existing.resourceId }, include: bookingInclude });
+      if (b) return serialize(b);
+    }
+  }
+
+  const vendor = await prisma.vendor.findUnique({ where: { id: input.vendorId } });
+  if (!vendor || vendor.verificationStatus !== "approved" || vendor.suspendedAt) {
+    throw new BadRequestError("Vendor is not available for booking.");
+  }
+
+  const session = await prisma.eventSession.findUnique({
+    where: { id: input.eventSessionId },
+    include: { event: true },
+  });
+  if (!session) throw new NotFoundError("Event session not found.");
+  if (session.event.customerUserId !== userId) throw new ForbiddenError();
+
+  const depositAmount = await getDepositAmount(input.agreedAmount);
+
+  let booking: BookingFull;
+  try {
+    booking = await retryTransient(() => prisma.booking.create({
+      data: {
+        customerUserId: userId,
+        vendorId: input.vendorId,
+        eventSessionId: input.eventSessionId,
+        packageId: input.packageId ?? null,
+        quoteId: input.quoteId ?? null,
+        startAt: new Date(input.startAt),
+        endAt: new Date(input.endAt),
+        timezone: input.timezone ?? "Asia/Karachi",
+        agreedAmount: BigInt(input.agreedAmount),
+        depositAmount,
+        idempotencyKey: input.idempotencyKey ?? null,
+      },
+      include: bookingInclude,
+    }));
+  } catch (err) {
+    if (isBookingOverlapConflict(err)) {
+      throw new ConflictError("Vendor is already booked for this time slot.");
+    }
+    throw err;
+  }
+
+  await prisma.bookingStateEvent.create({
+    data: { bookingId: booking.id, fromStatus: null, toStatus: "requested", actorUserId: userId },
+  });
+
+  if (input.idempotencyKey) {
+    await prisma.idempotencyKey.create({
+      data: { scope: "booking", key: input.idempotencyKey, userId, resourceType: "booking", resourceId: booking.id },
+    });
+  }
+
+  await notify({ userId, type: "booking.requested", payload: { bookingId: booking.id } });
+  await notify({ userId: vendor.ownerUserId, type: "booking.new_request", payload: { bookingId: booking.id } });
+
+  return serialize(booking);
+}
+
+export async function transitionBooking(userId: string, bookingId: string, toStatus: string, reason?: string) {
+  const booking = await prisma.booking.findUnique({ where: { id: bookingId }, include: { vendor: true } });
+  if (!booking || booking.deletedAt) throw new NotFoundError("Booking not found.");
+
+  const isCustomer = booking.customerUserId === userId;
+  const isVendor = booking.vendor.ownerUserId === userId;
+  if (!isCustomer && !isVendor) throw new ForbiddenError();
+
+  const from = booking.status;
+  const to = toStatus as typeof from;
+
+  if (!canTransition(BOOKING_TRANSITIONS, from, to)) {
+    throw new UnprocessableError(`Cannot transition booking from ${from} to ${to}.`);
+  }
+
+  // Authorization per transition
+  if (to === "accepted" && !isVendor) throw new ForbiddenError("Only the vendor can accept a booking.");
+  if (to === "rejected" && !isVendor) throw new ForbiddenError("Only the vendor can reject a booking.");
+  if (to === "completed" && !isVendor) throw new ForbiddenError("Only the vendor can mark as completed.");
+  if (to === "paid" && !isCustomer) throw new ForbiddenError("Only the customer can mark as paid.");
+
+  try {
+    await retryTransient(() =>
+      prisma.booking.update({ where: { id: bookingId }, data: { status: to } }),
+    );
+  } catch (err) {
+    if (isBookingOverlapConflict(err)) {
+      throw new ConflictError("Vendor is already booked for this time slot.");
+    }
+    throw err;
+  }
+  await prisma.bookingStateEvent.create({
+    data: { bookingId, fromStatus: from, toStatus: to, actorUserId: userId, reason: reason ?? null },
+  });
+
+  await audit(userId, `booking.${to}`, "booking", bookingId);
+
+  const notifyUserId = isCustomer ? booking.vendor.ownerUserId : booking.customerUserId;
+  await notify({ userId: notifyUserId, type: `booking.${to}`, payload: { bookingId } });
+
+  const updated = await prisma.booking.findUnique({ where: { id: bookingId }, include: bookingInclude });
+  return serialize(updated!);
+}
+
+// Quote requests
+export async function createQuoteRequest(userId: string, input: {
+  eventSessionId: string; title: string; message: string; vendorIds: string[]; idempotencyKey?: string;
+}) {
+  const session = await prisma.eventSession.findUnique({
+    where: { id: input.eventSessionId },
+    include: { event: true },
+  });
+  if (!session) throw new NotFoundError("Event session not found.");
+  if (session.event.customerUserId !== userId) throw new ForbiddenError();
+
+  const qr = await prisma.quoteRequest.create({
+    data: {
+      eventSessionId: input.eventSessionId,
+      customerUserId: userId,
+      title: input.title,
+      message: input.message,
+      idempotencyKey: input.idempotencyKey ?? null,
+      vendors: {
+        create: input.vendorIds.map((vendorId) => ({ vendorId })),
+      },
+    },
+    include: { vendors: true },
+  });
+
+  // Notify each vendor
+  for (const v of qr.vendors) {
+    const vendor = await prisma.vendor.findUnique({ where: { id: v.vendorId } });
+    if (vendor) {
+      await notify({ userId: vendor.ownerUserId, type: "quote_request.received", payload: { quoteRequestId: qr.id } });
+    }
+  }
+
+  return qr;
+}
+
+export async function listQuoteRequests(userId: string) {
+  return prisma.quoteRequest.findMany({
+    where: { customerUserId: userId },
+    include: {
+      vendors: { include: { vendor: { include: { category: true, city: true } } } },
+      inquiries: { include: { quotes: { include: { items: true } } } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+}
+
+// Vendor: submit quote
+export async function submitQuote(userId: string, inquiryId: string, input: {
+  subtotalAmount: number; currency?: string; expiresAt?: string; terms?: string;
+  items: Array<{ label: string; quantity: number; unitAmount: number; amount: number }>;
+}) {
+  const inquiry = await prisma.inquiry.findUnique({ where: { id: inquiryId }, include: { vendor: true } });
+  if (!inquiry) throw new NotFoundError("Inquiry not found.");
+  if (inquiry.vendor.ownerUserId !== userId) throw new ForbiddenError();
+
+  const quote = await prisma.quote.create({
+    data: {
+      inquiryId,
+      vendorId: inquiry.vendorId,
+      subtotalAmount: BigInt(input.subtotalAmount),
+      currency: input.currency ?? "PKR",
+      expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+      terms: input.terms ?? null,
+      items: {
+        create: input.items.map((item) => ({
+          label: item.label,
+          quantity: item.quantity,
+          unitAmount: BigInt(item.unitAmount),
+          amount: BigInt(item.amount),
+        })),
+      },
+    },
+    include: { items: true },
+  });
+
+  // Notify customer
+  const qr = await prisma.quoteRequest.findUnique({ where: { id: inquiry.quoteRequestId } });
+  if (qr) await notify({ userId: qr.customerUserId, type: "quote.received", payload: { quoteId: quote.id } });
+
+  return quote;
+}
+
+export async function acceptQuote(userId: string, quoteId: string) {
+  const quote = await prisma.quote.findUnique({
+    where: { id: quoteId },
+    include: { inquiry: { include: { quoteRequest: true, eventSession: true } } },
+  });
+  if (!quote) throw new NotFoundError("Quote not found.");
+  if (quote.inquiry.quoteRequest.customerUserId !== userId) throw new ForbiddenError();
+
+  if (quote.status === "accepted") {
+    const existing = await prisma.booking.findFirst({
+      where: { quoteId, deletedAt: null },
+      include: bookingInclude,
+    });
+    if (existing) return serialize(existing);
+  }
+
+  if (quote.status !== "sent") throw new UnprocessableError("Quote is no longer available.");
+  if (quote.expiresAt && quote.expiresAt < new Date()) throw new UnprocessableError("Quote has expired.");
+
+  const session = quote.inquiry.eventSession;
+  const depositAmount = await getDepositAmount(Number(quote.subtotalAmount));
+
+  let booking: BookingFull;
+  try {
+    booking = await retryTransient(() => prisma.$transaction(async (tx) => {
+      await tx.quote.update({ where: { id: quoteId }, data: { status: "accepted" } });
+      const created = await tx.booking.create({
+        data: {
+          customerUserId: userId,
+          vendorId: quote.vendorId,
+          eventSessionId: session.id,
+          quoteId: quote.id,
+          startAt: session.startsAt,
+          endAt: session.endsAt,
+          timezone: session.timezone,
+          agreedAmount: quote.subtotalAmount,
+          depositAmount,
+        },
+        include: bookingInclude,
+      });
+      await tx.bookingStateEvent.create({
+        data: { bookingId: created.id, fromStatus: null, toStatus: "requested", actorUserId: userId },
+      });
+      return created;
+    }));
+  } catch (err) {
+    if (isBookingOverlapConflict(err)) {
+      throw new ConflictError("Vendor is already booked for this time slot.");
+    }
+    throw err;
+  }
+
+  await notify({ userId, type: "booking.created_from_quote", payload: { bookingId: booking.id } });
+  return serialize(booking);
+}

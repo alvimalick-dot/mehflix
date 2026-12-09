@@ -1,0 +1,79 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { PageHeader, StateStrip, Tabs } from "@/components/ui";
+import { cn } from "@/lib/cn";
+import { notices, type Notice } from "@/lib/mock-host-bookings";
+
+export const metadata: Metadata = { title: "Notifications · MEHFLIX" };
+
+const kind: Record<Notice["kind"], { label: string; cls: string }> = {
+  quote: { label: "Quote", cls: "bg-rev-blue" },
+  booking: { label: "Booking", cls: "bg-paper" },
+  payment: { label: "Payment", cls: "bg-ink text-white" },
+  team: { label: "Team", cls: "bg-rev-yellow" },
+};
+
+export default async function NotificationsPage({ searchParams }: { searchParams: Promise<{ filter?: string }> }) {
+  const { filter } = await searchParams;
+  const filters = [
+    { key: "all", label: "All" },
+    { key: "unread", label: "Unread" },
+    { key: "quote", label: "Quotes" },
+    { key: "booking", label: "Bookings and payments" },
+  ];
+  const activeIdx = Math.max(0, filters.findIndex((f) => f.key === filter));
+  const shown = notices.filter((n) => {
+    if (filter === "unread") return n.unread;
+    if (filter === "quote") return n.kind === "quote";
+    if (filter === "booking") return n.kind === "booking" || n.kind === "payment";
+    return true;
+  });
+  const unread = notices.filter((n) => n.unread).length;
+
+  return (
+    <>
+      <PageHeader
+        crumbs={[{ label: "Overview", href: "/host" }, { label: "Notifications" }]}
+        title="Notifications"
+        subtitle={`${unread} unread · quote and booking updates`}
+      />
+      <Tabs
+        className="mb-6"
+        active={activeIdx}
+        items={filters.map((f) => ({ label: f.label, href: f.key === "all" ? "/host/notifications" : `/host/notifications?filter=${f.key}` }))}
+      />
+      {shown.length === 0 ? (
+        <p className="border-[1.5px] border-ink bg-white p-5">Nothing here. You&rsquo;re up to date.</p>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {shown.map((n) => (
+            <li key={n.id}>
+              <Link
+                href={n.href}
+                className={cn(
+                  "group flex flex-wrap items-center gap-x-4 gap-y-2 border bg-white px-4 py-3",
+                  n.unread ? "border-[1.5px] border-ink" : "border-line hover:border-ink",
+                )}
+              >
+                <span className={cn("inline-flex min-h-7 w-24 items-center justify-center text-xs font-bold", kind[n.kind].cls)}>
+                  {kind[n.kind].label}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-bold group-hover:underline">{n.title}</span>
+                  <span className="block text-sm text-muted tnum">{n.body}</span>
+                </span>
+                <span className="text-sm text-muted tnum">{n.when}</span>
+                {n.unread && (
+                  <span className="inline-flex items-center gap-1 text-xs font-bold">
+                    <span aria-hidden className="h-2 w-2 rounded-full bg-gel" /> Unread
+                  </span>
+                )}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      <StateStrip empty="No notifications yet" error="Couldn’t load notifications" />
+    </>
+  );
+}
