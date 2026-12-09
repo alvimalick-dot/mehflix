@@ -497,41 +497,6 @@ export function EmptyState({
   );
 }
 
-/** The loading / empty / error triplet shown under every data view in the designs. */
-export function StateStrip({
-  empty,
-  error,
-  emptyAction = "Back to overview",
-}: {
-  empty: string;
-  error: string;
-  emptyAction?: string;
-}) {
-  return (
-    <div className="no-print mt-10 grid gap-4 md:grid-cols-3" aria-label="Data state previews">
-      <div className="border border-line bg-white p-4">
-        <div className="text-xs font-bold">Loading</div>
-        <div className="mt-3 h-2.5 w-3/5 animate-skeleton bg-line" />
-        <div className="mt-2 h-2.5 w-2/5 animate-skeleton bg-line" />
-      </div>
-      <div className="border border-line bg-white p-4">
-        <div className="text-xs font-bold">Empty</div>
-        <p className="mt-2 text-sm text-muted">{empty}</p>
-        <button type="button" className="mt-2 text-xs font-bold hover:underline">
-          {emptyAction}
-        </button>
-      </div>
-      <div className="border border-line bg-white p-4">
-        <div className="text-xs font-bold text-error">Error</div>
-        <p className="mt-2 text-sm text-muted">{error}</p>
-        <button type="button" className="mt-2 text-xs font-bold hover:underline">
-          Retry <span aria-hidden>↻</span>
-        </button>
-      </div>
-    </div>
-  );
-}
-
 /* ------------------------------------------------------------------ */
 /* Misc                                                                */
 /* ------------------------------------------------------------------ */

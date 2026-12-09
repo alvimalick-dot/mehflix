@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { PageHeader, StateStrip, StatusPill, Tabs, type RunStatus } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
-import { bookingRef, demoBooking, getHostBookings } from "@/lib/api/host";
-import { load } from "@/lib/api/load";
+import { EmptyState, PageHeader, StatusPill, Tabs, type RunStatus } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
+import { bookingRef, getHostBookings } from "@/lib/api/host";
+import { loadOrError } from "@/lib/api/load";
 import { pkr } from "@/lib/cn";
-import { bookings as demoBookings, type BookingStage } from "@/lib/mock-host-bookings";
+import type { BookingStage } from "@/lib/types/host";
 
 export const metadata: Metadata = { title: "Bookings · MEHFLIX" };
 
@@ -19,13 +19,20 @@ const pill: Record<BookingStage, { status: RunStatus; label: string }> = {
 const pad = (n: number) => String(n).padStart(2, "0");
 
 export default async function BookingsPage() {
-  const loaded = await load(getHostBookings, () => demoBookings.map(demoBooking), { needsAuth: true });
+  const loaded = await loadOrError(getHostBookings, { signInNext: "/host/bookings" });
+  if (!loaded.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Overview", href: "/host" }, { label: "Bookings" }]} title="Bookings" />
+        <LoadError message={loaded.message} retryHref="/host/bookings" />
+      </>
+    );
+  }
   const bookings = loaded.data;
   const upcoming = bookings.filter((b) => b.stage !== "completed" && !b.closed);
   const past = bookings.filter((b) => b.stage === "completed" || b.closed);
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Overview", href: "/host" }, { label: "Bookings" }]}
         title="Bookings"
@@ -34,7 +41,7 @@ export default async function BookingsPage() {
       <Tabs className="mb-6" items={[{ label: `Upcoming · ${pad(upcoming.length)}` }, { label: `Completed · ${pad(past.length)}` }]} />
 
       {bookings.length === 0 && (
-        <p className="border-[1.5px] border-ink bg-white p-5">No bookings yet. Accept a quote to book a vendor.</p>
+        <EmptyState title="No bookings yet" body="Bookings appear here once a vendor is confirmed for your event." />
       )}
       <ul className="flex flex-col gap-3">
         {bookings.map((b) => {
@@ -65,8 +72,6 @@ export default async function BookingsPage() {
           );
         })}
       </ul>
-
-      <StateStrip empty="No bookings yet" error="Couldn’t load bookings" />
     </>
   );
 }

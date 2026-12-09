@@ -3,7 +3,7 @@
  * Adapters turn API JSON into the UI's existing `Vendor` shape, so pages don't change when the API does.
  */
 import type { Tier } from "@/components/ui";
-import type { Vendor } from "@/lib/mock";
+import type { Vendor } from "@/lib/types/vendor";
 import { api, ApiError } from "./client";
 import { listOf, pick, rupees } from "./load";
 
@@ -71,7 +71,8 @@ export function toUiVendor(v: ApiVendor): Vendor & { id: string; images: string[
     .filter((m) => m.storagePath && m.kind !== "video")
     .sort((a, b) => (a.kind === "cover" ? -1 : b.kind === "cover" ? 1 : 0))
     .map((m) => mediaUrl(m.storagePath!));
-  const images = media.length ? media : placeholderImages(categorySlug, slug);
+  // Real vendor photos only; cards fall back to a neutral category picture.
+  const images = media;
 
   return {
     id: pick<string>(v, "id") ?? slug,
@@ -84,7 +85,7 @@ export function toUiVendor(v: ApiVendor): Vendor & { id: string; images: string[
     rating: Number(pick(v, "ratingAvg", "rating") ?? 0),
     reviews: Number(pick(v, "ratingCount", "reviewCount") ?? 0),
     from: prices.length ? Math.min(...prices) : 0,
-    image: images[0]!,
+    image: images[0] ?? placeholderImages(categorySlug, slug)[0]!,
     images,
     capacity: maxGuests > 0 ? `Up to ${maxGuests.toLocaleString("en-PK")} guests` : undefined,
     blurb: pick<string>(v, "description") ?? "",
@@ -154,6 +155,16 @@ export async function getCities(): Promise<ApiCity[]> {
     name: pick<string>(c, "name")!,
     isLaunchEnabled: pick<boolean>(c, "isLaunchEnabled"),
   }));
+}
+
+export type ApiEventType = { code: string; name: string; description: string | null };
+
+export async function getEventTypes(): Promise<ApiEventType[]> {
+  const res = await api<unknown>("/api/config/event-types", { auth: "none", revalidate: 300 });
+  return listOf<Record<string, unknown>>(res).map((t) => {
+    const code = pick<string>(t, "code") ?? pick<string>(t, "id")!;
+    return { code, name: pick<string>(t, "name") ?? code, description: pick<string>(t, "description") ?? null };
+  });
 }
 
 export type VendorSearch = {

@@ -23,7 +23,7 @@ export type BulkAction = {
   /** Past-tense verb for the confirmation line, e.g. "Suspended". */
   done: string;
   tone?: "outline" | "primary" | "danger";
-  /** Server action run on the selected row ids (live data). Without it the action is simulated (demo data). */
+  /** Server action run on the selected row ids. Without it the action reports "Not available yet". */
   run?: (ids: string[]) => Promise<{ error?: string; info?: string }>;
   /** Ask before running (consequential actions). */
   confirm?: { title: string; body?: string; confirmLabel: string; tone?: "primary" | "danger" };
@@ -147,7 +147,7 @@ export function DataTable({
   bulkActions?: BulkAction[];
   /** Repeat the bulk actions as buttons under the table (People, Reviews boards). */
   footerActions?: boolean;
-  /** Real server-side paging (live data). Without it the pager is the static design. */
+  /** Server-side paging. Without it no pager is shown. */
   pagination?: Pagination;
   className?: string;
 }) {
@@ -210,8 +210,7 @@ export function DataTable({
     const chosen = rows.filter((r) => selected.has(r.id));
     const names = chosen.map((r) => r.label);
     if (!action.run) {
-      setNotice({ text: `${action.done}: ${names.join(", ")}. Recorded in the audit log.`, tone: "success" });
-      setSelected(new Set());
+      setNotice({ text: "Not available yet.", tone: "error" });
       return;
     }
     const run = action.run;
@@ -327,36 +326,7 @@ export function DataTable({
             Showing {from}–{offset + visible.length} of {filter === "All" ? total : visible.length}
             {selected.size > 0 && <span className="font-bold text-ink"> · {selected.size} selected</span>}
           </p>
-          {pagination ? (
-            <Pager pagination={pagination} title={title} hrefFor={pageHref} />
-          ) : (
-          <nav aria-label={`${title} pages`}>
-            <ul className="flex items-center border border-line px-3">
-              <li>
-                <button type="button" disabled aria-label="Previous page" className="min-h-11 min-w-9 font-bold disabled:text-muted">
-                  ‹
-                </button>
-              </li>
-              {[1, 2, 3].map((p) => (
-                <li key={p}>
-                  <button
-                    type="button"
-                    aria-current={p === 1 ? "page" : undefined}
-                    aria-label={`Page ${p}`}
-                    className={cn("min-h-11 min-w-9 text-sm font-bold tnum", p === 1 && "underline underline-offset-4")}
-                  >
-                    {p}
-                  </button>
-                </li>
-              ))}
-              <li>
-                <button type="button" aria-label="Next page" className="min-h-11 min-w-9 font-bold">
-                  ›
-                </button>
-              </li>
-            </ul>
-          </nav>
-          )}
+          {pagination && <Pager pagination={pagination} title={title} hrefFor={pageHref} />}
         </div>
       </section>
 

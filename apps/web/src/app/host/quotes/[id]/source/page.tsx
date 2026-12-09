@@ -1,25 +1,32 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ButtonLink, Display } from "@/components/ui";
+import { ButtonLink, Display, PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { BackLink, ScreenLabel, StickyActions } from "@/components/host-quotes/bits";
 import { revisionTone } from "@/components/host-quotes/compare-card";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { getHostQuote, loadDetail } from "@/lib/api/host";
 import { cn, pkr } from "@/lib/cn";
-import { quoteById, type HostQuote } from "@/lib/mock-host-bookings";
+import type { HostQuote } from "@/lib/types/host";
 
 export const metadata: Metadata = { title: "Source quotes · MEHFLIX" };
 
 export default async function SourceQuotesPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const loaded = await loadDetail<HostQuote | null>(id, getHostQuote, () => quoteById(id));
+  const loaded = await loadDetail<HostQuote | null>(id, getHostQuote, `/host/quotes/${id}/source`);
+  if (!loaded.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Quotes", href: "/host/quotes" }, { label: "Source quotes" }]} title="Source quotes" />
+        <LoadError message={loaded.message} retryHref={`/host/quotes/${id}/source`} />
+      </>
+    );
+  }
   const quote = loaded.data;
   if (!quote) notFound();
   const shown = quote.revisions.slice(-2);
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <ScreenLabel>02 / Source quote excerpts</ScreenLabel>
       <BackLink href={`/host/quotes/${quote.id}`}>Revision changes</BackLink>
       <Display className="text-[2.5rem] md:text-[4rem]">Source quotes</Display>

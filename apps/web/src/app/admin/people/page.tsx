@@ -1,10 +1,9 @@
-import { PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
+import { PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { DataTable, type TableRow } from "@/components/admin/data-table";
 import { outlineButton } from "@/components/admin/fields";
 import { getUsers } from "@/lib/api/admin";
-import { load } from "@/lib/api/load";
-import { accounts } from "@/lib/mock-admin";
+import { loadOrError } from "@/lib/api/load";
 
 export const metadata = { title: "People and companies · MEHFLIX admin" };
 
@@ -17,15 +16,15 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   const q = (sp.q ?? "").trim().slice(0, 100);
   const page = Math.max(1, Number.parseInt(sp.page ?? "1", 10) || 1);
 
-  const loaded = await load(
-    () => getUsers({ q: q || undefined, page, pageSize: PAGE_SIZE }),
-    () => {
-      const items = q ? accounts.filter((a) => a.name.toLowerCase().includes(q.toLowerCase())) : accounts;
-      return { items, total: q ? items.length : 15, page: 1, pageSize: PAGE_SIZE };
-    },
-    { needsAuth: true },
-  );
-  const live = loaded.source === "api";
+  const loaded = await loadOrError(() => getUsers({ q: q || undefined, page, pageSize: PAGE_SIZE }), { signInNext: "/admin/people" });
+  if (!loaded.ok) {
+    return (
+      <div>
+        <PageHeader crumbs={[{ label: "People & companies", href: "/admin/people" }, { label: "Operations" }]} title="People and companies" />
+        <LoadError message={loaded.message} retryHref="/admin/people" />
+      </div>
+    );
+  }
   const { items, total } = loaded.data;
 
   const rows: TableRow[] = items.map((a) => ({
@@ -54,7 +53,6 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "People & companies", href: "/admin/people" }, { label: "Operations" }]}
         title="People and companies"
@@ -86,16 +84,13 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
         total={total}
         noun="accounts"
         footerActions
-        pagination={
-          live ? { page, pageCount: Math.ceil(total / PAGE_SIZE), pageSize: PAGE_SIZE, basePath: "/admin/people", extra: { q } } : undefined
-        }
+        pagination={{ page, pageCount: Math.ceil(total / PAGE_SIZE), pageSize: PAGE_SIZE, basePath: "/admin/people", extra: { q } }}
         bulkActions={[
-          { label: "Suspend selected", done: "Suspended", unavailable: live ? NO_ENDPOINT : undefined },
-          { label: "Reinstate selected", done: "Reinstated", unavailable: live ? NO_ENDPOINT : undefined },
-          { label: "Change trust tier", done: "Trust tier review opened for", tone: "primary", unavailable: live ? NO_ENDPOINT : undefined },
+          { label: "Suspend selected", done: "Suspended", unavailable: NO_ENDPOINT },
+          { label: "Reinstate selected", done: "Reinstated", unavailable: NO_ENDPOINT },
+          { label: "Change trust tier", done: "Trust tier review opened for", tone: "primary", unavailable: NO_ENDPOINT },
         ]}
       />
-      <StateStrip empty="No records to display" error="Couldn't load people & companies" emptyAction="Clear filters" />
     </div>
   );
 }

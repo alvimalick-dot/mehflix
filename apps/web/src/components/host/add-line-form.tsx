@@ -1,35 +1,26 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useActionState, useState } from "react";
 import type { HostActionState } from "@/app/actions/host";
 import { Button, ButtonLink, Field, Input, Select, Textarea } from "@/components/ui";
-import { vendorSlots } from "@/lib/mock-host";
 
-const DEMO_DAYS = [
-  { value: "18 February", label: "18 February" },
-  { value: "19 February", label: "19 February" },
-];
-
-/**
- * Add a run-sheet line. With `action` (API events) it saves an event session;
- * without it (demo events) it validates locally and returns to the run sheet.
- */
+/** Add a run-sheet line: saves an event session through the API. */
 export function AddLineForm({
   eventId,
   days,
+  slots,
   action,
 }: {
   eventId: string;
   days?: { value: string; label: string }[];
-  action?: (prev: HostActionState, form: FormData) => Promise<HostActionState>;
+  /** Vendor categories from the API; a free-text field when the list is empty. */
+  slots: string[];
+  action: (prev: HostActionState, form: FormData) => Promise<HostActionState>;
 }) {
-  const router = useRouter();
   const [localError, setLocalError] = useState<string>();
-  const [saving, setSaving] = useState(false);
-  const [state, formAction, pending] = useActionState(action ?? (async (s: HostActionState) => s), {});
+  const [state, formAction, pending] = useActionState(action, {});
   const back = `/host/events/${eventId}`;
-  const dayOptions = days?.length ? days : action ? [] : DEMO_DAYS;
+  const dayOptions = days ?? [];
   const error = localError ?? state.error;
   const activityError = error && /activity/i.test(error) ? error : undefined;
   const formError = error && !activityError ? error : undefined;
@@ -42,10 +33,6 @@ export function AddLineForm({
       return;
     }
     setLocalError(undefined);
-    if (action) return; // let the form post to the server action
-    e.preventDefault();
-    setSaving(true);
-    router.push(back);
   }
 
   return (
@@ -76,11 +63,15 @@ export function AddLineForm({
           />
         </Field>
         <Field label="Vendor slot" htmlFor="line-slot" className="sm:col-span-2">
-          <Select id="line-slot" name="slot" defaultValue="Catering">
-            {vendorSlots.map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </Select>
+          {slots.length > 0 ? (
+            <Select id="line-slot" name="slot" defaultValue={slots[0]}>
+              {slots.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </Select>
+          ) : (
+            <Input id="line-slot" name="slot" placeholder="Catering" />
+          )}
         </Field>
         <Field label="Notes for vendors (optional)" htmlFor="line-notes" className="sm:col-span-2">
           <Textarea id="line-notes" name="notes" placeholder="Power, access times, crew size" />
@@ -95,7 +86,7 @@ export function AddLineForm({
         <ButtonLink href={back} variant="secondary" className="sm:w-32">
           Cancel
         </ButtonLink>
-        <Button type="submit" loading={saving || pending} className="sm:w-52">
+        <Button type="submit" loading={pending} className="sm:w-52">
           Add line
         </Button>
       </div>

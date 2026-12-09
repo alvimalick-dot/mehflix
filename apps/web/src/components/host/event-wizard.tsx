@@ -7,7 +7,8 @@ import { createEventFromWizard } from "@/app/actions/host";
 import { Breadcrumb, Button, Display, buttonClass } from "@/components/ui";
 import { daysBetween, parseDateRange } from "@/lib/api/host-format";
 import { cn, pkr } from "@/lib/cn";
-import { cities, wizardTypes } from "@/lib/mock-host";
+
+export type WizardOption = { value: string; label: string; description?: string };
 
 const STEPS = [
   { key: "type", plan: "Type", title: "What are you planning?", mobile: "What are you planning?" },
@@ -51,34 +52,42 @@ function Box({
 const bareBase = "min-h-9 bg-transparent text-base text-ink outline-none placeholder:text-muted tnum";
 const bare = cn(bareBase, "w-full");
 
-export function EventWizard({ initialStep = 0 }: { initialStep?: number }) {
+export function EventWizard({
+  initialStep = 0,
+  eventTypes,
+  cities,
+}: {
+  initialStep?: number;
+  /** Event types from the API (`value` = type code). */
+  eventTypes: WizardOption[];
+  /** Cities from the API (`value` = city slug). */
+  cities: WizardOption[];
+}) {
   const router = useRouter();
   const uid = useId();
   const [step, setStep] = useState(Math.min(Math.max(initialStep, 0), LAST));
-  const [type, setType] = useState("corporate");
-  const [name, setName] = useState("Brand Futures 2027");
-  const [city, setCity] = useState("Islamabad");
-  const [dates, setDates] = useState("18–19 February 2027");
-  const [sessions, setSessions] = useState<Session[]>([
-    { id: 1, name: "Keynote", day: "18 February", time: "10:00" },
-    { id: 2, name: "Networking", day: "18 February", time: "18:00" },
-  ]);
-  const [guests, setGuests] = useState("220");
-  const [budgetMax, setBudgetMax] = useState(750000);
-  const [vendorNotes, setVendorNotes] = useState("Hybrid keynote with a two-camera setup.");
-  const [access, setAccess] = useState("Step-free guest access needed.");
+  const [type, setType] = useState("");
+  const [name, setName] = useState("");
+  const [city, setCity] = useState("");
+  const [dates, setDates] = useState("");
+  const [sessions, setSessions] = useState<Session[]>([{ id: 1, name: "", day: "", time: "" }]);
+  const [guests, setGuests] = useState("");
+  const [budgetMax, setBudgetMax] = useState(0);
+  const [vendorNotes, setVendorNotes] = useState("");
+  const [access, setAccess] = useState("");
+  const [stepError, setStepError] = useState<string>();
   const [state, submitPlan, submitting] = useActionState(createEventFromWizard, {});
   const headingRef = useRef<HTMLHeadingElement>(null);
   const firstRender = useRef(true);
 
-  const budgetMin = Math.round((budgetMax * (2 / 3)) / 50000) * 50000;
+  const budgetMin = budgetMax > 0 ? Math.round((budgetMax * (2 / 3)) / 50000) * 50000 : 0;
 
-  // Session day options follow the date range typed in step 3 (falls back to the original two days).
+  // Session day options follow the date range typed in step 3.
   const dayOptions = useMemo(() => {
     const r = parseDateRange(dates);
     return r && r.end >= r.start ? daysBetween(r.start, r.end) : [];
   }, [dates]);
-  const daySelectOptions = dayOptions.length ? dayOptions.map((d) => d.label) : ["18 February", "19 February"];
+  const daySelectOptions = dayOptions.map((d) => d.label);
 
   // Keep ?step=N in the URL so every step is linkable; move focus to the new heading.
   useEffect(() => {
@@ -98,6 +107,10 @@ export function EventWizard({ initialStep = 0 }: { initialStep?: number }) {
 
   function next(e: React.FormEvent) {
     e.preventDefault();
+    const missing =
+      step === 0 && !type ? "Choose what you’re planning." : step === 1 && name.trim().length < 2 ? "Give your event a name." : undefined;
+    setStepError(missing);
+    if (missing) return;
     if (step < LAST) {
       setStep(step + 1);
       return;
@@ -131,7 +144,7 @@ export function EventWizard({ initialStep = 0 }: { initialStep?: number }) {
   }
 
   function addSession() {
-    setSessions((prev) => [...prev, { id: Date.now(), name: "", day: daySelectOptions[0]!, time: "" }]);
+    setSessions((prev) => [...prev, { id: Date.now(), name: "", day: daySelectOptions[0] ?? "", time: "" }]);
   }
 
   function updateSession(id: number, patch: Partial<Session>) {
@@ -195,7 +208,10 @@ export function EventWizard({ initialStep = 0 }: { initialStep?: number }) {
             {step === 0 && (
               <fieldset className="flex flex-col gap-4">
                 <legend className="sr-only">Event type</legend>
-                {wizardTypes.map((t) => (
+                {eventTypes.length === 0 && (
+                  <p className="text-muted">Event types couldn’t be loaded. Reload the page to try again.</p>
+                )}
+                {eventTypes.map((t) => (
                   <label
                     key={t.value}
                     className="flex min-h-16 cursor-pointer flex-col gap-1 border border-line bg-white px-3 py-2.5 has-checked:border-[1.5px] has-checked:border-ink has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-gel"
@@ -216,9 +232,9 @@ export function EventWizard({ initialStep = 0 }: { initialStep?: number }) {
                           type === t.value ? "bg-ink" : "bg-white",
                         )}
                       />
-                      {t.title}
+                      {t.label}
                     </span>
-                    <span>{t.description}</span>
+                    {t.description && <span>{t.description}</span>}
                   </label>
                 ))}
               </fieldset>
@@ -232,14 +248,18 @@ export function EventWizard({ initialStep = 0 }: { initialStep?: number }) {
                     className={bare}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. Ayesha’s mehndi, Annual sales dinner"
                     required
                     autoComplete="off"
                   />
                 </Box>
                 <Box label="City" htmlFor={`${uid}-city`}>
                   <select id={`${uid}-city`} className={cn(bare, "cursor-pointer")} value={city} onChange={(e) => setCity(e.target.value)}>
+                    <option value="">Choose a city</option>
                     {cities.map((c) => (
-                      <option key={c}>{c}</option>
+                      <option key={c.value} value={c.value}>
+                        {c.label}
+                      </option>
                     ))}
                   </select>
                 </Box>
@@ -249,7 +269,13 @@ export function EventWizard({ initialStep = 0 }: { initialStep?: number }) {
             {step === 2 && (
               <>
                 <Box label="Date range" htmlFor={`${uid}-dates`}>
-                  <input id={`${uid}-dates`} className={bare} value={dates} onChange={(e) => setDates(e.target.value)} />
+                  <input
+                    id={`${uid}-dates`}
+                    className={bare}
+                    value={dates}
+                    placeholder="e.g. 18–19 February 2027"
+                    onChange={(e) => setDates(e.target.value)}
+                  />
                 </Box>
                 {sessions.map((x, i) => (
                   <div key={x.id} className="border border-line bg-white px-3 py-2.5 focus-within:border-ink">
@@ -285,7 +311,8 @@ export function EventWizard({ initialStep = 0 }: { initialStep?: number }) {
                         value={x.day}
                         onChange={(e) => updateSession(x.id, { day: e.target.value })}
                       >
-                        {(daySelectOptions.includes(x.day) ? daySelectOptions : [x.day, ...daySelectOptions]).map((d) => (
+                        {!daySelectOptions.includes(x.day) && <option value={x.day}>{x.day || "First day"}</option>}
+                        {daySelectOptions.map((d) => (
                           <option key={d}>{d}</option>
                         ))}
                       </select>
@@ -320,6 +347,7 @@ export function EventWizard({ initialStep = 0 }: { initialStep?: number }) {
                     id={`${uid}-guests`}
                     className={bare}
                     inputMode="numeric"
+                    placeholder="e.g. 150"
                     value={guests}
                     onChange={(e) => setGuests(e.target.value.replace(/\D/g, ""))}
                   />
@@ -329,19 +357,19 @@ export function EventWizard({ initialStep = 0 }: { initialStep?: number }) {
                     Budget
                   </p>
                   <p className="mt-0.5 min-h-9 leading-9 tnum" aria-live="polite">
-                    {pkr(budgetMin)} – {budgetMax.toLocaleString("en-PK")}
+                    {budgetMax > 0 ? `${pkr(budgetMin)} – ${budgetMax.toLocaleString("en-PK")}` : "Not set"}
                   </p>
                 </div>
                 <Box label="Budget slider" htmlFor={`${uid}-budget`}>
                   <input
                     id={`${uid}-budget`}
                     type="range"
-                    min={250000}
+                    min={0}
                     max={5000000}
                     step={50000}
                     value={budgetMax}
                     onChange={(e) => setBudgetMax(Number(e.target.value))}
-                    aria-valuetext={`Up to ${pkr(budgetMax)}`}
+                    aria-valuetext={budgetMax > 0 ? `Up to ${pkr(budgetMax)}` : "Budget not set"}
                     className="h-9 w-full cursor-pointer accent-ink"
                   />
                 </Box>
@@ -356,6 +384,7 @@ export function EventWizard({ initialStep = 0 }: { initialStep?: number }) {
                     rows={2}
                     className={cn(bare, "resize-y py-1")}
                     value={vendorNotes}
+                    placeholder="Theme, setup, anything vendors should know"
                     onChange={(e) => setVendorNotes(e.target.value)}
                   />
                 </Box>
@@ -365,6 +394,7 @@ export function EventWizard({ initialStep = 0 }: { initialStep?: number }) {
                     rows={2}
                     className={cn(bare, "resize-y py-1")}
                     value={access}
+                    placeholder="Step-free access, seating needs"
                     onChange={(e) => setAccess(e.target.value)}
                   />
                 </Box>
@@ -372,9 +402,9 @@ export function EventWizard({ initialStep = 0 }: { initialStep?: number }) {
             )}
           </div>
 
-          {state.error && (
+          {(stepError ?? state.error) && (
             <p role="alert" className="mt-6 text-sm font-bold text-error">
-              {state.error}
+              {stepError ?? state.error}
             </p>
           )}
 

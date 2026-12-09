@@ -20,22 +20,18 @@ function Locked({ message }: { message: string }) {
 
 export function CatalogList({
   initial,
-  cities,
   live,
   canEdit = true,
   lockedMessage = "Needs super admin: only super admins can change the catalog.",
 }: {
   initial: Item[];
-  /** Demo: city names to pick from. */
-  cities: string[];
-  /** Live catalog: changes go to the API (super admin only). `cities` values are "slug|name|region". */
-  live?: { cities: { value: string; label: string }[] };
+  /** Changes go to the API (super admin only). `cities` values are "slug|name|region". */
+  live: { cities: { value: string; label: string }[] };
   canEdit?: boolean;
   lockedMessage?: string;
 }) {
-  const [localItems, setItems] = useState(initial);
-  const items = live ? initial : localItems;
-  const cityOptions = live ? live.cities : cities.map((c) => ({ value: c, label: c }));
+  const items = initial;
+  const cityOptions = live.cities;
 
   const [mode, setMode] = useState<Mode | null>(null);
   const [name, setName] = useState("");
@@ -60,21 +56,7 @@ export function CatalogList({
   useEffect(() => onResult(cityState), [cityState]);
   useEffect(() => onResult(etState), [etState]);
 
-  function saveDemo() {
-    if (mode === "category" || mode === "eventType") {
-      const kind = mode === "category" ? "Category" : "Event type";
-      if (!name.trim()) return setMsg({ text: `Enter ${mode === "category" ? "a category" : "an event type"} name.`, tone: "error" });
-      setItems((xs) => [...xs, { kind, value: `${name.trim()} · Enabled` }]);
-      setMsg({ text: `Added ${name.trim()}. ${mode === "category" ? "Vendors can choose it on their listing." : "Hosts can choose it when planning an event."}`, tone: "success" });
-      setName("");
-    } else if (mode === "city") {
-      setItems((xs) => [...xs, { kind: "City", value: `${city} · Enabled` }]);
-      setMsg({ text: `Enabled ${city}. Customers can search vendors there.`, tone: "success" });
-    }
-    setMode(null);
-  }
-
-  const formAction = !live ? undefined : mode === "category" ? catAction : mode === "city" ? cityAction : etAction;
+  const formAction = mode === "category" ? catAction : mode === "city" ? cityAction : etAction;
   const saveLabel = mode === "category" ? "Save category" : mode === "city" ? "Enable city" : "Save event type";
 
   return (
@@ -93,14 +75,6 @@ export function CatalogList({
       {mode && canEdit && (
         <form
           action={formAction}
-          onSubmit={
-            live
-              ? undefined
-              : (e) => {
-                  e.preventDefault();
-                  saveDemo();
-                }
-          }
           className="mt-5 flex flex-col gap-3 border-t border-line pt-5"
         >
           {mode === "city" ? (
@@ -182,12 +156,12 @@ export function CustomFieldForm({
   lockedMessage = "Needs super admin: only super admins can add category fields.",
 }: {
   types: string[];
-  /** Live catalog: the field is saved on the chosen category through the API. */
-  live?: { categories: { id: string; name: string }[] };
+  /** The field is saved on the chosen category through the API. */
+  live: { categories: { id: string; name: string }[] };
   canEdit?: boolean;
   lockedMessage?: string;
 }) {
-  const [label, setLabel] = useState(live ? "" : "Outdoor capacity");
+  const [label, setLabel] = useState("");
   const [type, setType] = useState("Number");
   const [msg, setMsg] = useState<{ text: string; tone: "success" | "error" } | null>(null);
   const [state, action, pending] = useActionState(saveCategoryField, {});
@@ -206,41 +180,29 @@ export function CustomFieldForm({
     <form
       aria-labelledby="custom-field"
       className="flex flex-col border border-line bg-white p-4 lg:min-h-153"
-      action={live ? action : undefined}
-      onSubmit={
-        live
-          ? undefined
-          : (e) => {
-              e.preventDefault();
-              if (!label.trim()) return setMsg({ text: "Enter a field label.", tone: "error" });
-              setMsg({ text: `Saved “${label.trim()}” (${type.toLowerCase()}). It appears on vendor listings now.`, tone: "success" });
-            }
-      }
+      action={action}
     >
       <Display as="h2" className="text-xl md:text-[1.6rem]">
         <span id="custom-field">Add a custom field</span>
       </Display>
       <div className="mt-5 flex flex-col gap-3">
-        {live && (
-          <BoxSelect id="field-category" name="categoryId" label="Category" defaultValue={live.categories[0]?.id}>
-            {live.categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </BoxSelect>
-        )}
+        <BoxSelect id="field-category" name="categoryId" label="Category" defaultValue={live.categories[0]?.id}>
+          {live.categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </BoxSelect>
         <BoxInput id="field-label" name="label" label="Field label" value={label} onChange={(e) => setLabel(e.target.value)} required />
         <BoxSelect id="field-type" name="type" label="Field type" value={type} onChange={(e) => setType(e.target.value)}>
           {types.map((t) => (
             <option key={t}>{t}</option>
           ))}
         </BoxSelect>
-        {live && needsOptions && (
+        {needsOptions && (
           <BoxInput id="field-options" name="options" label="Choices (separate with commas)" placeholder="Indoor, Outdoor, Both" />
         )}
         <BoxCheck id="field-required" name="isRequired" label="Required" defaultChecked />
-        {!live && <BoxCheck id="field-filterable" label="Filterable" defaultChecked />}
       </div>
       {msg && (
         <div className="mt-4">

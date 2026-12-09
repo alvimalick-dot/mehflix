@@ -1,9 +1,8 @@
-import { PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
+import { PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { DataTable, type TableRow } from "@/components/admin/data-table";
 import { getAuditLog } from "@/lib/api/admin";
-import { load } from "@/lib/api/load";
-import { auditLog } from "@/lib/mock-admin";
+import { loadOrError } from "@/lib/api/load";
 
 export const metadata = { title: "Audit log · MEHFLIX admin" };
 
@@ -11,12 +10,15 @@ const PAGE_SIZE = 20;
 
 export default async function AuditLogPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
   const page = Math.max(1, Number.parseInt((await searchParams).page ?? "1", 10) || 1);
-  const loaded = await load(
-    () => getAuditLog(page, PAGE_SIZE),
-    () => ({ items: auditLog, total: 15, page: 1, pageSize: PAGE_SIZE }),
-    { needsAuth: true },
-  );
-  const live = loaded.source === "api";
+  const loaded = await loadOrError(() => getAuditLog(page, PAGE_SIZE), { signInNext: "/admin/audit" });
+  if (!loaded.ok) {
+    return (
+      <div>
+        <PageHeader crumbs={[{ label: "Audit log", href: "/admin/audit" }, { label: "Operations" }]} title="Audit log" />
+        <LoadError message={loaded.message} retryHref="/admin/audit" />
+      </div>
+    );
+  }
   const { items, total } = loaded.data;
 
   const rows: TableRow[] = items.map((l, i) => ({
@@ -29,7 +31,6 @@ export default async function AuditLogPage({ searchParams }: { searchParams: Pro
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Audit log", href: "/admin/audit" }, { label: "Operations" }]}
         title="Audit log"
@@ -41,16 +42,15 @@ export default async function AuditLogPage({ searchParams }: { searchParams: Pro
         rows={rows}
         total={total}
         noun="entries"
-        pagination={live ? { page, pageCount: Math.ceil(total / PAGE_SIZE), pageSize: PAGE_SIZE, basePath: "/admin/audit" } : undefined}
+        pagination={{ page, pageCount: Math.ceil(total / PAGE_SIZE), pageSize: PAGE_SIZE, basePath: "/admin/audit" }}
         bulkActions={[
           {
             label: "Export selected",
             done: "Exported",
-            unavailable: live ? "Not available yet: the API has no audit export endpoint." : undefined,
+            unavailable: "Not available yet: the API has no audit export endpoint.",
           },
         ]}
       />
-      <StateStrip empty="No records to display" error="Couldn't load audit log" emptyAction="Clear filters" />
     </div>
   );
 }

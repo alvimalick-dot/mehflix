@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { PageHeader, StateStrip, Tabs, buttonClass } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
+import { EmptyState, PageHeader, Tabs, buttonClass } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { markAllNotificationsRead, markNotificationRead } from "@/app/actions/host";
 import { ActionButton } from "@/components/host-quotes/action-button";
 import { getNotifications } from "@/lib/api/host";
-import { load } from "@/lib/api/load";
+import { loadOrError } from "@/lib/api/load";
 import { cn } from "@/lib/cn";
-import { notices as demoNotices, type Notice } from "@/lib/mock-host-bookings";
+import type { Notice } from "@/lib/types/host";
 
 export const metadata: Metadata = { title: "Notifications · MEHFLIX" };
 
@@ -22,9 +22,17 @@ const kind: Record<Notice["kind"], { label: string; cls: string }> = {
 
 export default async function NotificationsPage({ searchParams }: { searchParams: Promise<{ filter?: string }> }) {
   const { filter } = await searchParams;
-  const loaded = await load<Notice[]>(getNotifications, demoNotices, { needsAuth: true });
+  const loaded = await loadOrError(getNotifications, { signInNext: "/host/notifications" });
+  if (!loaded.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Overview", href: "/host" }, { label: "Notifications" }]} title="Notifications" />
+        <LoadError message={loaded.message} retryHref="/host/notifications" />
+      </>
+    );
+  }
   const notices = loaded.data;
-  const live = loaded.source === "api";
+  const live = true;
   const filters = [
     { key: "all", label: "All" },
     { key: "unread", label: "Unread" },
@@ -42,7 +50,6 @@ export default async function NotificationsPage({ searchParams }: { searchParams
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Overview", href: "/host" }, { label: "Notifications" }]}
         title="Notifications"
@@ -61,7 +68,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         items={filters.map((f) => ({ label: f.label, href: f.key === "all" ? "/host/notifications" : `/host/notifications?filter=${f.key}` }))}
       />
       {shown.length === 0 ? (
-        <p className="border-[1.5px] border-ink bg-white p-5">Nothing here. You&rsquo;re up to date.</p>
+        <EmptyState title="Nothing here" body="You’re up to date." />
       ) : (
         <ul className="flex flex-col gap-3">
           {shown.map((n) => (
@@ -101,7 +108,6 @@ export default async function NotificationsPage({ searchParams }: { searchParams
           ))}
         </ul>
       )}
-      <StateStrip empty="No notifications yet" error="Couldn’t load notifications" />
     </>
   );
 }

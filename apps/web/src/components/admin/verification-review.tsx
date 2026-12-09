@@ -4,7 +4,7 @@ import { startTransition, useActionState, useState } from "react";
 import { reviewVendor, type ReviewInput } from "@/app/actions/admin";
 import { Button, Display, TrustBand } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import type { Verification } from "@/lib/mock-admin";
+import type { Verification } from "@/lib/types/admin";
 import { ConfirmDialog } from "./confirm-dialog";
 import { ActionNotice, BoxSelect, BoxStatic, BoxTextarea, dangerButton, outlineButton } from "./fields";
 
@@ -21,11 +21,11 @@ const STAGE_NOTE: Partial<Record<NonNullable<Verification["stage"]>, string>> = 
 export function VerificationReview({ v, reasons }: { v: Verification; reasons: string[] }) {
   const [doc, setDoc] = useState(Math.min(1, v.docs.length - 1));
   const [reason, setReason] = useState(reasons[0]!);
-  const [note, setNote] = useState(v.vendorId ? "" : "Ask for a legible registration copy.");
+  const [note, setNote] = useState("");
   const [dialog, setDialog] = useState<Decision>(null);
   const [localOutcome, setOutcome] = useState<{ text: string; tier?: "listed" | "verified" } | null>(null);
 
-  // Live applications (API vendor id) go through the review server action; demo ones are simulated.
+  // Applications with an API vendor id go through the review server action.
   const live = !!v.vendorId;
   const [state, dispatch, pending] = useActionState(reviewVendor, {});
   const [lastAction, setLastAction] = useState<ReviewInput["action"] | null>(null);

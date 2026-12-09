@@ -22,16 +22,15 @@ export function ReviewForm({
   vendorSlug: string;
   /** Whether the vendor has marked the booking complete (reviews need it). */
   completed?: boolean;
-  /** API mode: POST /api/reviews. Without it the form is a local demo. */
-  action?: (prev: HostActionState, form: FormData) => Promise<HostActionState>;
+  /** POST /api/reviews. */
+  action: (prev: HostActionState, form: FormData) => Promise<HostActionState>;
 }) {
-  const [rating, setRating] = useState(4);
-  const [text, setText] = useState("Audio was clear and setup ran on time.");
+  const [rating, setRating] = useState(0);
+  const [text, setText] = useState("");
   const [files, setFiles] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [doneLocal, setDone] = useState(false);
-  const [state, publish, publishing] = useActionState(action ?? (async (s: HostActionState) => s), {});
-  const done = doneLocal || state.info === "published";
+  const [state, publish, publishing] = useActionState(action, {});
+  const done = state.info === "published";
   const shownError = error ?? state.error ?? null;
 
   if (done) {
@@ -61,15 +60,12 @@ export function ReviewForm({
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
+        if (rating === 0) return setError("Choose a rating.");
         if (!text.trim()) return setError("Write a sentence about how it went.");
-        if (action) {
-          const fd = new FormData();
-          fd.set("rating", String(rating));
-          fd.set("text", text.trim());
-          startTransition(() => publish(fd));
-          return;
-        }
-        setDone(true);
+        const fd = new FormData();
+        fd.set("rating", String(rating));
+        fd.set("text", text.trim());
+        startTransition(() => publish(fd));
       }}
       className="flex flex-col gap-5 md:border md:border-line md:bg-white md:p-5"
     >

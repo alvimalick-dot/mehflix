@@ -3,21 +3,28 @@ import { notFound } from "next/navigation";
 import { ButtonLink, PageHeader } from "@/components/ui";
 import { BookingTicket } from "@/components/ui/production";
 import { ScreenLabel, StickyActions } from "@/components/host-quotes/bits";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { bookingRef, loadBooking } from "@/lib/api/host";
+import { LoadError } from "@/components/ui/load-error";
 
 export const metadata: Metadata = { title: "Booking confirmed · MEHFLIX" };
 
 export default async function BookingConfirmedPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const loaded = await loadBooking(id);
+  if (!loaded.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Bookings", href: "/host/bookings" }, { label: "Booking confirmed" }]} title="Booking confirmed" />
+        <LoadError message={loaded.message} retryHref={`/host/bookings/${id}`} />
+      </>
+    );
+  }
   const b = loaded.data;
   if (!b) notFound();
   const ref = bookingRef(b.id);
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <ScreenLabel>05 / Payment success · stamp enters in 400 ms</ScreenLabel>
       <PageHeader
         crumbs={[{ label: "Bookings", href: "/host/bookings" }, { label: "Confirmed" }]}

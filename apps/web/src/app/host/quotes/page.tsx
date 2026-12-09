@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ButtonLink, PageHeader, StateStrip, StatusPill, Tabs } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
-import { getQuoteBundle, type QuoteBundle } from "@/lib/api/host";
-import { load } from "@/lib/api/load";
+import { ButtonLink, EmptyState, PageHeader, StatusPill, Tabs } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
+import { getQuoteBundle } from "@/lib/api/host";
+import { loadOrError } from "@/lib/api/load";
 import { pkr } from "@/lib/cn";
-import { hostQuotes, latestRevision, quoteRequests as demoRequests, type HostQuote, type QuoteRequest } from "@/lib/mock-host-bookings";
+import { latestRevision } from "@/lib/host-ui";
+import type { HostQuote, QuoteRequest } from "@/lib/types/host";
 
 export const metadata: Metadata = { title: "Quotes · MEHFLIX" };
 
@@ -23,18 +24,21 @@ function actionFor(r: QuoteRequest) {
 }
 
 export default async function QuotesPage() {
-  const loaded = await load<QuoteBundle | { requests: QuoteRequest[]; quotes: HostQuote[] }>(
-    getQuoteBundle,
-    () => ({ requests: demoRequests, quotes: hostQuotes }),
-    { needsAuth: true },
-  );
+  const loaded = await loadOrError(getQuoteBundle, { signInNext: "/host/quotes" });
+  if (!loaded.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Overview", href: "/host" }, { label: "Quotes" }]} title="Quotes" />
+        <LoadError message={loaded.message} retryHref="/host/quotes" />
+      </>
+    );
+  }
   const { requests: quoteRequests, quotes } = loaded.data;
   const lowest = (ids: string[]) => lowestIn(quotes, ids);
   const open = quoteRequests.filter((r) => r.status !== "expired");
-  const accepted = loaded.source === "api" ? quotes.filter((q) => q.status === "accepted").length : 1;
+  const accepted = quotes.filter((q) => q.status === "accepted").length;
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Overview", href: "/host" }, { label: "Quotes" }]}
         title="Quotes"
@@ -52,7 +56,7 @@ export default async function QuotesPage() {
       />
 
       {quoteRequests.length === 0 && (
-        <p className="border-[1.5px] border-ink bg-white p-5">No quote requests yet. Request quotes from a line on your run sheet.</p>
+        <EmptyState title="No quote requests yet" body="Quote requests you send show up here." />
       )}
 
       {/* Desktop table */}
@@ -123,8 +127,6 @@ export default async function QuotesPage() {
           );
         })}
       </ul>
-
-      <StateStrip empty="No quote requests yet" error="Couldn’t load quotes" emptyAction="Request a quote" />
     </>
   );
 }

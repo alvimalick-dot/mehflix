@@ -2,9 +2,14 @@ import Image from "next/image";
 import Link from "next/link";
 import { Dot } from "@/components/ui";
 import { pkr } from "@/lib/cn";
-import type { Vendor } from "@/lib/mock";
+import type { Vendor } from "@/lib/types/vendor";
 
 const tierLabel = { listed: "Listed", verified: "Verified", trusted: "Trusted" } as const;
+
+/** "From PKR 250,000", or "Price on request" when no package has a fixed price. */
+export function priceFrom(vendor: Pick<Vendor, "from">) {
+  return vendor.from > 0 ? `From ${pkr(vendor.from)}` : "Price on request";
+}
 
 /** Photo card used on category landing and the grid view of search. */
 export function VendorCard({ vendor, headingLevel = "h3" }: { vendor: Vendor; headingLevel?: "h2" | "h3" }) {
@@ -34,7 +39,7 @@ export function VendorCard({ vendor, headingLevel = "h3" }: { vendor: Vendor; he
           <Dot />
           {vendor.city}
         </p>
-        <p className="mt-3 font-bold tnum">From {pkr(vendor.from)}</p>
+        <p className="mt-3 font-bold tnum">{priceFrom(vendor)}</p>
       </div>
     </article>
   );
@@ -60,7 +65,7 @@ export function VendorRowCard({ vendor }: { vendor: Vendor }) {
           <Dot />
           {vendor.category}
         </p>
-        <p className="mt-2.5 text-sm font-bold tnum">From {pkr(vendor.from)}</p>
+        <p className="mt-2.5 text-sm font-bold tnum">{priceFrom(vendor)}</p>
       </div>
     </article>
   );

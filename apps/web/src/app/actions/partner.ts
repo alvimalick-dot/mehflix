@@ -8,7 +8,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { api, ApiError, describeApiError } from "@/lib/api/client";
 import { pick } from "@/lib/api/load";
-import type { DayRange } from "@/lib/mock-partner";
+import type { DayRange } from "@/lib/types/partner";
 
 export type PartnerState = { error?: string; info?: string };
 
@@ -59,7 +59,7 @@ async function send<T = unknown>(path: string, method: "POST" | "PATCH" | "DELET
 const refreshPartner = () => revalidatePath("/partner", "layout");
 
 function badId(id: string | null | undefined): PartnerState | null {
-  return id && UUID.test(id) ? null : { error: "This is demo data — sign in with a vendor account to make changes." };
+  return id && UUID.test(id) ? null : { error: "That record could not be found. Refresh the page and try again." };
 }
 
 /* ------------------------------------------------------------------ */
@@ -142,8 +142,8 @@ export async function requestDocumentUpload(
   vendorId: string,
   input: { kind: string; mime: string; sizeBytes: number },
 ): Promise<PartnerState & { uploadUrl?: string; docId?: string }> {
-  const demo = badId(vendorId);
-  if (demo) return demo;
+  const bad = badId(vendorId);
+  if (bad) return bad;
   if (!DOC_KINDS.includes(input.kind as (typeof DOC_KINDS)[number])) return { error: "Unknown document type." };
   if (!DOC_MIMES.includes(input.mime)) return { error: "Upload a PDF, JPG, PNG or WebP file." };
   if (!(input.sizeBytes > 0 && input.sizeBytes <= DOC_MAX_BYTES)) return { error: "Files must be 10 MB or smaller." };
@@ -162,8 +162,8 @@ export async function requestDocumentUpload(
 }
 
 export async function submitForVerification(vendorId: string): Promise<PartnerState> {
-  const demo = badId(vendorId);
-  if (demo) return demo;
+  const bad = badId(vendorId);
+  if (bad) return bad;
   try {
     await send(`/api/vendors/${vendorId}/submit`, "POST");
   } catch (err) {
@@ -179,8 +179,8 @@ export async function submitForVerification(vendorId: string): Promise<PartnerSt
 
 export async function updateListing(_prev: PartnerState, form: FormData): Promise<PartnerState> {
   const vendorId = field(form, "vendorId");
-  const demo = badId(vendorId);
-  if (demo) return demo;
+  const bad = badId(vendorId);
+  if (bad) return bad;
   const businessName = field(form, "displayName");
   if (businessName.length < 2) return { error: "Enter a display name." };
   try {
@@ -201,8 +201,8 @@ export async function updateListing(_prev: PartnerState, form: FormData): Promis
 
 export async function savePackage(_prev: PartnerState, form: FormData): Promise<PartnerState> {
   const vendorId = field(form, "vendorId");
-  const demo = badId(vendorId);
-  if (demo) return demo;
+  const bad = badId(vendorId);
+  if (bad) return bad;
   const packageId = field(form, "packageId");
   const name = field(form, "package");
   if (name.length < 2) return { error: "Enter a package name." };
@@ -226,8 +226,8 @@ export async function savePackage(_prev: PartnerState, form: FormData): Promise<
 export async function deletePackage(_prev: PartnerState, form: FormData): Promise<PartnerState> {
   const vendorId = field(form, "vendorId");
   const packageId = field(form, "packageId");
-  const demo = badId(vendorId) ?? badId(packageId);
-  if (demo) return demo;
+  const bad = badId(vendorId) ?? badId(packageId);
+  if (bad) return bad;
   try {
     await send(`/api/vendors/${vendorId}/packages/${packageId}`, "DELETE");
   } catch (err) {
@@ -238,8 +238,8 @@ export async function deletePackage(_prev: PartnerState, form: FormData): Promis
 }
 
 export async function requestMediaUpload(vendorId: string, mime: string): Promise<PartnerState & { uploadUrl?: string; path?: string }> {
-  const demo = badId(vendorId);
-  if (demo) return demo;
+  const bad = badId(vendorId);
+  if (bad) return bad;
   if (!MEDIA_MIMES.includes(mime)) return { error: "Upload JPG, PNG or WebP photos, or an MP4 video." };
   try {
     const res = await api<Raw>(`/api/vendors/${vendorId}/media/upload-url`, { method: "POST", auth: "required", body: { mime } });
@@ -254,8 +254,8 @@ export async function requestMediaUpload(vendorId: string, mime: string): Promis
 
 /** Register a file the browser already uploaded to its signed URL. */
 export async function registerMedia(vendorId: string, storagePath: string, kind: "gallery" | "cover" | "video"): Promise<PartnerState> {
-  const demo = badId(vendorId);
-  if (demo) return demo;
+  const bad = badId(vendorId);
+  if (bad) return bad;
   if (!storagePath.startsWith(`${vendorId}/`)) return { error: "That upload doesn’t belong to this listing." };
   try {
     await send(`/api/vendors/${vendorId}/media`, "POST", { storagePath, kind });
@@ -267,8 +267,8 @@ export async function registerMedia(vendorId: string, storagePath: string, kind:
 }
 
 export async function removeMedia(vendorId: string, mediaId: string): Promise<PartnerState> {
-  const demo = badId(vendorId) ?? badId(mediaId);
-  if (demo) return demo;
+  const bad = badId(vendorId) ?? badId(mediaId);
+  if (bad) return bad;
   try {
     await send(`/api/vendors/${vendorId}/media/${mediaId}`, "DELETE");
   } catch (err) {
@@ -284,8 +284,8 @@ export async function removeMedia(vendorId: string, mediaId: string): Promise<Pa
 
 /** Block whole days (Pakistan time), inclusive. */
 export async function addBlackout(vendorId: string, from: string, to: string, note: string): Promise<PartnerState & { block?: DayRange }> {
-  const demo = badId(vendorId);
-  if (demo) return demo;
+  const bad = badId(vendorId);
+  if (bad) return bad;
   if (!DAY.test(from) || !DAY.test(to)) return { error: "Choose valid dates." };
   const [a, b] = from <= to ? [from, to] : [to, from];
   const startAt = new Date(`${a}T00:00:00+05:00`);
@@ -307,8 +307,8 @@ export async function addBlackout(vendorId: string, from: string, to: string, no
 }
 
 export async function removeAvailability(vendorId: string, availId: string): Promise<PartnerState> {
-  const demo = badId(vendorId) ?? badId(availId);
-  if (demo) return demo;
+  const bad = badId(vendorId) ?? badId(availId);
+  if (bad) return bad;
   try {
     await send(`/api/vendors/${vendorId}/availability/${availId}`, "DELETE");
   } catch (err) {
@@ -328,8 +328,8 @@ export async function changeBookingStatus(_prev: PartnerState, form: FormData): 
   const bookingId = field(form, "bookingId");
   const status = field(form, "status");
   if (!VENDOR_TRANSITIONS.includes(status)) return { error: "Unknown booking action." };
-  const demo = badId(bookingId);
-  if (demo) return demo;
+  const bad = badId(bookingId);
+  if (bad) return bad;
   try {
     await send(`/api/bookings/${bookingId}/transition`, "POST", { status, reason: field(form, "reason") || undefined });
   } catch (err) {
@@ -357,11 +357,11 @@ export type QuoteInput = {
   terms: string;
 };
 
-/** POST /api/bookings/inquiries/:inquiryId/quotes. Demo request ids are not sent anywhere. */
+/** POST /api/bookings/inquiries/:inquiryId/quotes. */
 export async function sendQuote(requestId: string, input: QuoteInput): Promise<PartnerState> {
   const lines = input.lines.filter((l) => l.amount > 0);
   if (lines.length === 0) return { error: "Add at least one line item with an amount." };
-  if (!UUID.test(requestId)) return { info: "Demo request — nothing was sent to the API." };
+  if (!UUID.test(requestId)) return { error: "That request could not be found." };
 
   const items = lines.map((l, i) => {
     const minor = Math.round(l.amount) * 100;

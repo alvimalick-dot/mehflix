@@ -1,20 +1,12 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
-import { BoxField, Card, PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
+import { BoxField, Card, PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { Chip, InkPanel, TrustTiers } from "@/components/partner";
-import { load } from "@/lib/api/load";
-import { demoProfile, getMyVendor } from "@/lib/api/partner";
-import { cn } from "@/lib/cn";
-import { partner, verificationDocs, verificationStates, type VerificationStatus } from "@/lib/mock-partner";
+import { loadOrError } from "@/lib/api/load";
+import { getMyVendor } from "@/lib/api/partner";
+import { verificationStates } from "@/lib/partner-ui";
 
 export const metadata = { title: "Verification · Partner workspace · MEHFLIX" };
-
-const order: { id: VerificationStatus; label: string }[] = [
-  { id: "review", label: "Under review" },
-  { id: "more-info", label: "Needs more info" },
-  { id: "rejected", label: "Rejected" },
-];
 
 const STATUS_WORDS: Record<string, string> = {
   draft: "Draft",
@@ -29,63 +21,39 @@ const STATUS_WORDS: Record<string, string> = {
 const when = (iso?: string) =>
   iso ? new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Karachi", day: "numeric", month: "short", year: "numeric" }).format(new Date(iso)) : "";
 
-export default async function VerificationPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
-  const { status } = await searchParams;
-  const loaded = await load(getMyVendor, demoProfile, { needsAuth: true });
+export default async function VerificationPage() {
+  const loaded = await loadOrError(getMyVendor, { signInNext: "/partner/verification" });
+  if (!loaded.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Verification" }, { label: "Partner" }]} title="Verification" />
+        <LoadError message={loaded.message} retryHref="/partner/verification" />
+      </>
+    );
+  }
   if (!loaded.data) redirect("/partner/onboarding");
   const p = loaded.data;
-  const live = loaded.source === "api";
 
-  // Demo: the switcher previews each review outcome. Live: the API's status decides.
-  const key: VerificationStatus = live
-    ? p.verification
-    : status && status in verificationStates
-      ? (status as VerificationStatus)
-      : "review";
+  const key = p.verification;
   const base = verificationStates[key];
   const latestReason = p.verificationEvents.find((e) => e.reasonText)?.reasonText;
   const actionRequired = key === "rejected" || key === "more-info";
-  const v = live
-    ? {
-        ...base,
-        body: actionRequired && latestReason ? latestReason : base.body.replace(partner.name, p.name),
-        heading: actionRequired ? (key === "rejected" ? "Fix your application" : "Provide more information") : base.heading,
-      }
-    : base;
+  const v = { ...base, body: actionRequired && latestReason ? latestReason : base.body };
 
-  const docs = live
-    ? p.documents.map((d) => ({ label: d.label, value: `${STATUS_WORDS[d.reviewStatus] ?? d.reviewStatus}${d.uploadedAt ? ` · Uploaded ${when(d.uploadedAt)}` : ""}` }))
-    : verificationDocs.map((d) => ({ label: d.label, value: d.file ? `${d.file} · Pending review` : "Not uploaded" }));
-  const history = live ? p.verificationEvents : [];
+  const docs = p.documents.map((d) => ({
+    label: d.label,
+    value: `${STATUS_WORDS[d.reviewStatus] ?? d.reviewStatus}${d.uploadedAt ? ` · Uploaded ${when(d.uploadedAt)}` : ""}`,
+  }));
+  const history = p.verificationEvents;
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <Chip className="mb-4 sm:hidden">{v.chip}</Chip>
       <PageHeader
         crumbs={[{ label: "Verification" }, { label: "Partner" }]}
         title={v.title}
-        subtitle={`${p.name} · Verification application #${live ? p.id.slice(0, 8).toUpperCase() : partner.verificationId}`}
+        subtitle={`${p.name} · Verification application #${p.id.slice(0, 8).toUpperCase()}`}
       />
-
-      {/* Demo switcher between the review outcomes shown on the boards */}
-      {!live && (
-        <nav aria-label="Verification outcome" className="no-print -mt-4 mb-6 flex flex-wrap gap-2 text-sm">
-          {order.map((o) => (
-            <Link
-              key={o.id}
-              href={`/partner/verification?status=${o.id}`}
-              aria-current={o.id === key || (o.id === "review" && key === "submitted") ? "page" : undefined}
-              className={cn(
-                "inline-flex min-h-11 items-center border px-4 font-bold",
-                o.id === key || (o.id === "review" && key === "submitted") ? "border-ink bg-ink text-white" : "border-line bg-white hover:border-ink",
-              )}
-            >
-              {o.label}
-            </Link>
-          ))}
-        </nav>
-      )}
 
       <div className="grid items-stretch gap-5 lg:grid-cols-[1fr_1.13fr]">
         <InkPanel
@@ -126,8 +94,6 @@ export default async function VerificationPage({ searchParams }: { searchParams:
           </ol>
         )}
       </Card>
-
-      <StateStrip empty="No verification information yet" error="Couldn’t load verification" />
     </>
   );
 }

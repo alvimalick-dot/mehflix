@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Display, StatusPill } from "@/components/ui";
 import type { RunLine } from "@/components/ui/production";
-import { lineAction } from "@/lib/mock-host";
+import { lineAction } from "@/lib/host-ui";
 
 /**
  * Event dashboard run sheet: ink title bar, call times, status and a
@@ -52,7 +52,7 @@ export function EventRunSheet({
           <tbody>
             {lines.map((l, i) => {
               const fallback = lineAction(l.status, eventId, i + 1);
-              // API lines carry their own target (the booking or quote request); demo lines use the defaults.
+              // Lines carry their own target (the booking or quote request) when there is one.
               const action = l.href
                 ? { label: l.href.startsWith("/host/bookings/") ? "View booking" : fallback.label, href: l.href }
                 : fallback;

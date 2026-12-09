@@ -1,11 +1,11 @@
 import { notFound } from "next/navigation";
-import { BoxField, Card, PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
+import { BoxField, Card, PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { Chip } from "@/components/partner";
 import { BookingProgress } from "@/components/partner/booking-actions";
 import { isApiId, loadBooking } from "@/lib/api/partner";
 import { pkr } from "@/lib/cn";
-import { bookingStatusLabel } from "@/lib/mock-partner";
+import { bookingStatusLabel } from "@/lib/partner-ui";
 
 const ref = (id: string) => (isApiId(id) ? id.slice(0, 8).toUpperCase() : id);
 
@@ -16,12 +16,18 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function BookingDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const loaded = await loadBooking(id);
-  if (!loaded) notFound();
+  if (!loaded.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Bookings", href: "/partner/bookings" }, { label: `#${ref(id)}` }]} title={`Booking #${ref(id)}`} />
+        <LoadError message={loaded.message} retryHref={`/partner/bookings/${id}`} />
+      </>
+    );
+  }
+  if (!loaded.data) notFound();
   const b = loaded.data;
-  const live = loaded.source === "api";
   return (
     <>
-    <DataSourceBadge loaded={loaded} />
     <div className="relative">
       <Chip className="mb-4 sm:hidden">{bookingStatusLabel[b.status]}</Chip>
       <PageHeader
@@ -30,7 +36,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
         subtitle={`${b.event} · ${b.date}${b.isoDate ? ` ${b.isoDate.slice(0, 4)}` : ""}`}
         className="mb-6 sm:mb-8"
       />
-      <BookingProgress status={b.status} bookingId={b.id} whatsapp={b.mobile} live={live} />
+      <BookingProgress status={b.status} bookingId={b.id} whatsapp={b.mobile} />
 
       <div className="mt-5 grid items-stretch gap-5 lg:grid-cols-[1.4fr_1fr]">
         <Card title="Event and payment">
@@ -66,7 +72,6 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
         </Card>
       </div>
 
-      <StateStrip empty="No bookings information yet" error="Couldn’t load bookings" />
     </div>
     </>
   );

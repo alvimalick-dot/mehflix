@@ -1,24 +1,25 @@
-import { notFound } from "next/navigation";
-import { StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
+import { notFound, redirect } from "next/navigation";
+import { PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { QuoteBuilder } from "@/components/partner/quote-builder";
-import { requestsLoaded } from "@/lib/api/partner";
-import { quoteRevisions, requestById } from "@/lib/mock-partner";
+import { loadOrError } from "@/lib/api/load";
+import { getMyVendor, getVendorRequest } from "@/lib/api/partner";
 
-export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
-  const r = requestById((await params).id);
-  return { title: `Build a quote · ${r?.event ?? "Request"} · MEHFLIX` };
-}
+export const metadata = { title: "Build a quote · Partner workspace · MEHFLIX" };
 
 export default async function QuotePage({ params }: { params: Promise<{ id: string }> }) {
-  const r = requestById((await params).id);
-  if (!r) notFound();
-  const loaded = requestsLoaded(r);
-  return (
-    <>
-      <DataSourceBadge loaded={loaded} />
-      <QuoteBuilder request={r} revisions={quoteRevisions} />
-      <StateStrip empty="No requests information yet" error="Couldn’t load requests" />
-    </>
-  );
+  const { id } = await params;
+  const loaded = await loadOrError(() => Promise.all([getVendorRequest(id), getMyVendor()]), { signInNext: `/partner/requests/${id}/quote` });
+  if (!loaded.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Requests", href: "/partner/requests" }, { label: "Quote" }]} title="Build a quote" />
+        <LoadError message={loaded.message} retryHref={`/partner/requests/${id}/quote`} />
+      </>
+    );
+  }
+  const [request, vendor] = loaded.data;
+  if (!vendor) redirect("/partner/onboarding");
+  if (!request) notFound();
+  return <QuoteBuilder request={request} vendorName={vendor.name} category={vendor.category} />;
 }

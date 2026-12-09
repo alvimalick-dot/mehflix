@@ -1,37 +1,46 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Breadcrumb, ButtonLink, Display, Dot, StateStrip, TrustBand, buttonClass } from "@/components/ui";
+import { Breadcrumb, ButtonLink, Display, Dot, PageHeader, TrustBand } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { Gallery } from "@/components/public/gallery";
-import { DataSourceBadge } from "@/components/ui/data-source";
-import { load } from "@/lib/api/load";
-import { getVendor, type VendorDetail } from "@/lib/api/marketplace";
+import { ApiError } from "@/lib/api/client";
+import { loadOrError } from "@/lib/api/load";
+import { getCategories, getVendor } from "@/lib/api/marketplace";
 import { cn, pkr } from "@/lib/cn";
-import { categories } from "@/lib/mock";
-import { findVendor, vendorDetail } from "@/lib/mock-public";
 
-/** Live vendor from the API; demo vendor if the API is offline; null if the API says it doesn't exist. */
-async function loadVendor(slug: string) {
-  return load(
-    () => getVendor(slug),
-    () => {
-      const v = findVendor(slug);
-      return v ? { vendor: { ...v, id: v.slug, images: [v.image] }, detail: vendorDetail(v) as VendorDetail } : null;
-    },
-  );
+/** Vendor from the API; `null` data when the API says it doesn't exist. */
+function loadVendor(slug: string) {
+  return loadOrError(async () => {
+    try {
+      return await getVendor(slug);
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 404 || err.status === 400)) return null;
+      throw err;
+    }
+  });
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const { data } = await loadVendor(slug);
-  return { title: data ? `${data.vendor.name} · MEHFLIX` : "Vendor not found · MEHFLIX" };
+  const loaded = await loadVendor(slug);
+  if (!loaded.ok) return { title: "Vendor · MEHFLIX" };
+  return { title: loaded.data ? `${loaded.data.vendor.name} · MEHFLIX` : "Vendor not found · MEHFLIX" };
 }
 
 export default async function VendorPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const loaded = await loadVendor(slug);
+  const [loaded, cats] = await Promise.all([loadVendor(slug), loadOrError(getCategories)]);
+  if (!loaded.ok) {
+    return (
+      <div>
+        <PageHeader crumbs={[{ label: "Browse", href: "/marketplace" }, { label: "Vendor" }]} title="Vendor" />
+        <LoadError message={loaded.message} retryHref={`/vendors/${encodeURIComponent(slug)}`} />
+      </div>
+    );
+  }
   if (!loaded.data) notFound();
   const { vendor, detail: d } = loaded.data;
-  const category = categories.find((c) => c.slug === vendor.categorySlug);
+  const category = cats.ok ? cats.data.find((c) => c.uiSlug === vendor.categorySlug) : undefined;
   const quoteHref = `/host/quotes/request?vendor=${vendor.slug}`;
 
   const actions = (
@@ -39,31 +48,26 @@ export default async function VendorPage({ params }: { params: Promise<{ slug: s
       <ButtonLink href={quoteHref} size="lg" className="w-full">
         Request quote
       </ButtonLink>
-      <a
-        href={d.whatsapp}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={buttonClass("secondary", "lg", "w-full")}
-      >
-        Chat on WhatsApp
-      </a>
     </>
   );
 
   return (
     <div className="pb-24 lg:pb-0">
-      <DataSourceBadge loaded={loaded} />
       <Breadcrumb
         className="mb-4"
         items={[
-          { label: "Browse", href: "/" },
-          ...(category ? [{ label: category.name, href: `/browse/${category.slug}` }] : []),
+          { label: "Browse", href: "/marketplace" },
+          ...(category ? [{ label: category.name, href: `/browse/${category.uiSlug}` }] : []),
           { label: vendor.name },
         ]}
       />
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_360px] lg:gap-10">
         <div className="min-w-0">
-          <Gallery images={d.gallery} name={vendor.name} />
+          {d.gallery.length > 0 ? (
+            <Gallery images={d.gallery} name={vendor.name} />
+          ) : (
+            <p className="border border-line bg-white p-5 text-muted">This vendor hasn’t added photos yet.</p>
+          )}
 
           <TrustBand tier={vendor.tier} className="mt-4" />
           <Display className="mt-4 text-[2.25rem] leading-[1.05] md:text-[3rem]">{vendor.name}</Display>
@@ -71,7 +75,13 @@ export default async function VendorPage({ params }: { params: Promise<{ slug: s
             {vendor.city}
             <Dot />
             <span aria-label={`Rated ${vendor.rating} out of 5 from ${vendor.reviews} reviews`}>
-              <span aria-hidden>★</span> {vendor.rating.toFixed(1)} ({vendor.reviews} reviews)
+              {vendor.reviews > 0 ? (
+                <>
+                  <span aria-hidden>★</span> {vendor.rating.toFixed(1)} ({vendor.reviews} {vendor.reviews === 1 ? "review" : "reviews"})
+                </>
+              ) : (
+                "No reviews yet"
+              )}
             </span>
             {vendor.capacity && (
               <>
@@ -90,7 +100,6 @@ export default async function VendorPage({ params }: { params: Promise<{ slug: s
           <p className="mt-4 border-t border-line pt-4 lg:hidden">
             <span className="block text-sm font-bold">{d.priceLabel}</span>
             <span className="mt-1 block font-display text-[2rem] leading-none tnum">{vendor.from > 0 ? pkr(vendor.from) : "On request"}</span>
-            <span className="mt-2 block text-sm text-muted">Protected advance available when you book.</span>
           </p>
 
           <div className="mt-8 grid gap-4 md:mt-12 md:grid-cols-3 md:gap-5">
@@ -166,18 +175,16 @@ export default async function VendorPage({ params }: { params: Promise<{ slug: s
         <aside aria-label="Price and booking" className="hidden border border-line bg-white p-5 lg:sticky lg:top-6 lg:block">
           <p className="text-sm font-bold">{d.priceLabel}</p>
           <p className="mt-3 font-display text-[2.5rem] leading-none tnum">{vendor.from > 0 ? pkr(vendor.from) : "On request"}</p>
-          <p className="mt-4 text-muted">Protected advance available when you book.</p>
           {vendor.responseTime && <p className="mt-1 text-sm text-muted">{vendor.responseTime}.</p>}
           <div className="mt-6 hidden flex-col gap-3 lg:flex">{actions}</div>
         </aside>
       </div>
 
       {/* Mobile action bar */}
-      <div className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-2 gap-3 border-t border-line bg-white px-5 py-3 lg:hidden">
+      <div className="no-print fixed inset-x-0 bottom-0 z-30 grid gap-3 border-t border-line bg-white px-5 py-3 lg:hidden">
         {actions}
       </div>
 
-      <StateStrip empty="No packages yet" error="Couldn't load vendor details" />
     </div>
   );
 }

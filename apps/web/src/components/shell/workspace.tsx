@@ -12,11 +12,10 @@ export type WorkspaceRole = "host" | "partner" | "admin";
 
 type NavItem = { label: string; href: string; icon: string };
 
-const NAV: Record<WorkspaceRole, { title: string; footer: string; user: string; items: NavItem[] }> = {
+const NAV: Record<WorkspaceRole, { title: string; footer: string; items: NavItem[] }> = {
   host: {
     title: "Host workspace",
-    footer: "Brand Futures Studio",
-    user: "Hira Ahmed",
+    footer: "Plan your event. We handle the rest.",
     items: [
       { label: "Overview", href: "/host", icon: "⌂" },
       { label: "My events", href: "/host/events", icon: "▤" },
@@ -28,8 +27,7 @@ const NAV: Record<WorkspaceRole, { title: string; footer: string; user: string; 
   },
   partner: {
     title: "Partner workspace",
-    footer: "Sonic Craft PK",
-    user: "Ali Raza",
+    footer: "Mehflix partners",
     items: [
       { label: "Dashboard", href: "/partner", icon: "⌂" },
       { label: "Listing & packages", href: "/partner/listing", icon: "▤" },
@@ -44,7 +42,6 @@ const NAV: Record<WorkspaceRole, { title: string; footer: string; user: string; 
   admin: {
     title: "Marketplace admin",
     footer: "Marketplace operations",
-    user: "Sana Noor",
     items: [
       { label: "Dashboard", href: "/admin", icon: "⌂" },
       { label: "Verification", href: "/admin/verification", icon: "▧" },
@@ -69,7 +66,7 @@ export function WorkspaceShell({
   children,
 }: {
   role: WorkspaceRole;
-  /** Signed-in user; null shows demo mode (MEHFLIX_AUTH_MODE=optional). */
+  /** Signed-in user (the proxy keeps signed-out visitors out of workspaces). */
   user?: SessionUser | null;
   children: React.ReactNode;
 }) {
@@ -165,7 +162,7 @@ export function WorkspaceShell({
             </Link>
             <details className="relative">
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden">
-                <span className="hidden sm:inline">{user?.displayName ?? cfg.user}</span>
+                <span className="hidden sm:inline">{user?.displayName ?? "Account"}</span>
                 <span className="sm:hidden">Account</span>
                 <span aria-hidden className="text-xs">⌄</span>
               </summary>
@@ -182,8 +179,8 @@ export function WorkspaceShell({
                   </>
                 ) : (
                   <>
-                    <p className="font-bold">Demo mode</p>
-                    <p className="text-muted">You’re viewing sample data. Sign in to see your own.</p>
+                    <p className="font-bold">Not signed in</p>
+                    <p className="text-muted">Sign in to see your workspace.</p>
                     <Link
                       href={`/sign-in?next=${encodeURIComponent(pathname)}`}
                       className="mt-3 flex min-h-11 items-center justify-center bg-marquee font-bold text-on-marquee"

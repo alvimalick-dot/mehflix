@@ -1,10 +1,10 @@
 /**
  * Marketplace admin data (`/api/admin/*`, `/api/config/*`, `/api/notifications`).
- * Adapters map API JSON into the shapes `lib/mock-admin.ts` and `components/admin/*` already use,
+ * Adapters map API JSON into the shapes in `lib/types/admin.ts` that `components/admin/*` use,
  * so the screens don't change when the API does. Every read here needs a reviewer or super_admin session.
  */
 import type { Tier } from "@/components/ui";
-import type { Account, Dispute, FlaggedReview, Verification, VerificationDoc, VerificationStatus } from "@/lib/mock-admin";
+import type { Account, Dispute, FlaggedReview, Verification, VerificationDoc, VerificationStatus } from "@/lib/types/admin";
 import { api, ApiError } from "./client";
 import { listOf, pick, rupees } from "./load";
 
@@ -17,7 +17,7 @@ const MAX_PAGE = 100;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (id: string) => UUID.test(id);
-/** Short, readable reference for a UUID ("3f2a9c1e"). Demo ids pass through. */
+/** Short, readable reference for a UUID ("3f2a9c1e"). */
 export const shortId = (id: string | null | undefined) => (!id ? "" : isUuid(id) ? id.slice(0, 8) : id);
 
 function paged<T>(res: unknown, adapt: (x: Obj) => T, fallbackPage = 1): Paged<T> {

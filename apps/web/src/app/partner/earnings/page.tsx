@@ -1,18 +1,25 @@
-import { Card, PageHeader, StatCard, StateStrip } from "@/components/ui";
+import { Card, PageHeader, StatCard } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { BarChart } from "@/components/ui/production";
-import { DataSourceBadge } from "@/components/ui/data-source";
-import { load } from "@/lib/api/load";
-import { demoEarningsView, getEarnings } from "@/lib/api/partner";
+import { loadOrError } from "@/lib/api/load";
+import { getEarnings } from "@/lib/api/partner";
 import { pkr } from "@/lib/cn";
 
 export const metadata = { title: "Earnings · Partner workspace · MEHFLIX" };
 
 export default async function EarningsPage() {
-  const loaded = await load(getEarnings, demoEarningsView, { needsAuth: true });
+  const loaded = await loadOrError(getEarnings, { signInNext: "/partner/earnings" });
+  if (!loaded.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Earnings" }, { label: "Partner" }]} title="Earnings overview" />
+        <LoadError message={loaded.message} retryHref="/partner/earnings" />
+      </>
+    );
+  }
   const earnings = loaded.data;
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Earnings" }, { label: "Partner" }]}
         title="Earnings overview"
@@ -28,7 +35,6 @@ export default async function EarningsPage() {
         <BarChart data={earnings.months} series={["Booking value", "Advances"]} height={300} />
         <p className="mt-3 text-xs text-muted">Monthly totals in PKR thousands.</p>
       </Card>
-      <StateStrip empty="No earnings information yet" error="Couldn’t load earnings" />
     </>
   );
 }

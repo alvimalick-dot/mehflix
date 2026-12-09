@@ -20,12 +20,6 @@ export type DocSlotId = (typeof DOC_SLOTS)[number]["id"];
 /** Files picked per slot, waiting to be uploaded when the application is submitted. */
 export type PendingDocs = Partial<Record<DocSlotId, File[]>>;
 
-/** Demo state from the boards (ID complete, registration at 75 %). */
-const DEMO: Partial<Record<DocSlotId, DocState>> = {
-  "gov-id": { file: "CNIC-front.pdf", progress: 100 },
-  registration: { file: "SECP-registration.pdf", progress: 75 },
-};
-
 /**
  * Verification document list. Validates type and size of picked files (same limits as the API) and
  * reports them to the parent, which uploads them to signed URLs on submit.
@@ -33,19 +27,16 @@ const DEMO: Partial<Record<DocSlotId, DocState>> = {
  */
 export function DocumentUploader({
   only,
-  live,
   uploaded,
   progress,
   onChange,
 }: {
   only?: string[];
-  live?: boolean;
   uploaded?: Partial<Record<DocSlotId, string>>;
   progress?: Partial<Record<DocSlotId, number>>;
   onChange?: (pending: PendingDocs) => void;
 }) {
   const [docs, setDocs] = useState<Partial<Record<DocSlotId, DocState>>>(() => {
-    if (!live) return DEMO;
     const out: Partial<Record<DocSlotId, DocState>> = {};
     for (const [id, file] of Object.entries(uploaded ?? {})) out[id as DocSlotId] = { file: file!, progress: 100 };
     return out;
@@ -69,8 +60,8 @@ export function DocumentUploader({
     }
     setError(null);
     const name = list.length > 1 ? `${list.length} photos` : list[0]!.name;
-    // Live: the file is uploaded on submit, so show it as ready (0 %) until then.
-    setDocs((d) => ({ ...d, [id]: { file: name, progress: live ? 0 : 100 } }));
+    // The file is uploaded on submit, so show it as ready (0 %) until then.
+    setDocs((d) => ({ ...d, [id]: { file: name, progress: 0 } }));
     const next = { ...pending, [id]: list };
     setPending(next);
     onChange?.(next);
@@ -81,7 +72,7 @@ export function DocumentUploader({
       {DOC_SLOTS.filter((d) => !only || only.includes(d.id)).map((d) => {
         const s = docs[d.id];
         const pct = progress?.[d.id] ?? s?.progress ?? 0;
-        const queued = live && pending[d.id] && progress?.[d.id] === undefined;
+        const queued = pending[d.id] && progress?.[d.id] === undefined;
         const inputId = `doc-${d.id}`;
         return (
           <div key={d.id} className="border border-line bg-white px-3 py-2.5">

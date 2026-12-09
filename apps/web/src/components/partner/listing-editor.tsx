@@ -12,7 +12,7 @@ import {
   updateListing,
   type PartnerState,
 } from "@/app/actions/partner";
-import type { PartnerMedia, PartnerPackage } from "@/lib/mock-partner";
+import type { PartnerMedia, PartnerPackage } from "@/lib/types/partner";
 import { BoxInput, BoxSelect, BoxTextarea } from "./index";
 
 /** Media limits: the API accepts these types; storage caps uploads at 50 MB. Photos are kept small. */
@@ -31,17 +31,15 @@ export type ListingProfile = {
 const fmtPrice = (n: number) => (n > 0 ? n.toLocaleString("en-PK") : "");
 
 /**
- * Profile + package editor. Live: saves through server actions (profile PATCH, package CRUD, media
- * upload to signed URLs). Demo: save buttons give an inline, announced confirmation only.
+ * Profile + package editor. Saves through server actions (profile PATCH, package CRUD, media
+ * upload to signed URLs).
  */
 export function ListingEditor({
-  live,
   vendorId,
   profile,
   packages,
   media,
 }: {
-  live: boolean;
   vendorId: string;
   profile: ListingProfile;
   packages: PartnerPackage[];
@@ -50,7 +48,6 @@ export function ListingEditor({
   const router = useRouter();
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [demoPhotos, setDemoPhotos] = useState(media.length);
   const [selected, setSelected] = useState(packages[0]?.id ?? "");
   const [uploading, startUpload] = useTransition();
 
@@ -78,21 +75,11 @@ export function ListingEditor({
   }, [packages, selected]);
 
   const pkg = packages.find((p) => p.id === selected);
-  const photos = live ? media.length : demoPhotos;
-
-  const demoSave = (what: string) => (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaved(`${what} saved`);
-  };
+  const photos = media.length;
 
   function uploadMedia(files: FileList | null) {
     const list = Array.from(files ?? []);
     if (!list.length) return;
-    if (!live) {
-      setDemoPhotos((p) => p + list.length);
-      setSaved(`${list.length} photo${list.length > 1 ? "s" : ""} added`);
-      return;
-    }
     const bad = list.find((f) => !MEDIA_MIMES.includes(f.type));
     if (bad) return setError(`${bad.name} isn’t a JPG, PNG, WebP photo or MP4 video.`);
     const big = list.find((f) => f.size > (f.type === "video/mp4" ? VIDEO_MAX_MB : PHOTO_MAX_MB) * 1024 * 1024);
@@ -131,7 +118,7 @@ export function ListingEditor({
   return (
     <>
       {/* Package forms live outside the listing form (forms can't nest); inputs join them via form="…". */}
-      <form id="package-form" action={live ? packageAction : undefined} onSubmit={live ? undefined : demoSave("Package")}>
+      <form id="package-form" action={packageAction}>
         <input type="hidden" name="vendorId" value={vendorId} />
         <input type="hidden" name="packageId" value={pkg?.id ?? ""} />
       </form>
@@ -140,7 +127,7 @@ export function ListingEditor({
         <input type="hidden" name="packageId" value={pkg?.id ?? ""} />
       </form>
 
-      <form id="listing" action={live ? listingAction : undefined} onSubmit={live ? undefined : demoSave("Listing changes")}>
+      <form id="listing" action={listingAction}>
         <input type="hidden" name="vendorId" value={vendorId} />
         <PageHeader
           crumbs={[{ label: "Listing & packages" }, { label: "Partner" }]}
@@ -171,10 +158,10 @@ export function ListingEditor({
               <div className="border border-line bg-white px-3 py-2.5">
                 <div className="text-xs font-bold text-muted">Gallery</div>
                 <p className="mt-0.5 text-[15px] tnum">
-                  {String(photos).padStart(2, "0")} photos · {live ? "Upload or remove" : "Reorder or upload"}
+                  {String(photos).padStart(2, "0")} photos · Upload or remove
                   {uploading && <span className="text-muted"> · Working…</span>}
                 </p>
-                {live && media.length > 0 && (
+                {media.length > 0 && (
                   <ul className="mt-2 flex flex-wrap gap-2" aria-label="Gallery photos">
                     {media.map((m, i) => (
                       <li key={m.id} className="relative">
@@ -203,7 +190,7 @@ export function ListingEditor({
               Manage gallery
               <input
                 type="file"
-                accept={live ? MEDIA_MIMES.join(",") : "image/*"}
+                accept={MEDIA_MIMES.join(",")}
                 multiple
                 className="sr-only"
                 disabled={uploading}
@@ -218,16 +205,14 @@ export function ListingEditor({
           <Card title="Package and seasonal pricing" className="flex flex-col" bodyClassName="flex flex-1 flex-col">
             <fieldset className="mb-10 flex flex-col gap-3" key={selected || "new"}>
               <legend className="sr-only">{pkg?.name ?? "New package"}</legend>
-              {live && (
-                <BoxSelect label="Editing" value={selected} onChange={(e) => setSelected(e.target.value)}>
-                  {packages.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                  <option value="">New package</option>
-                </BoxSelect>
-              )}
+              <BoxSelect label="Editing" value={selected} onChange={(e) => setSelected(e.target.value)}>
+                {packages.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+                <option value="">New package</option>
+              </BoxSelect>
               <BoxInput form="package-form" label="Package" name="package" defaultValue={pkg?.name ?? ""} />
               <BoxInput
                 form="package-form"
@@ -239,8 +224,8 @@ export function ListingEditor({
               />
               {/* Seasonal pricing has no API endpoint yet (PackagePriceRule isn't exposed). */}
               <div className="grid gap-3 sm:grid-cols-[1fr_1.2fr]">
-                <BoxInput label="Peak season rate (PKR)" name="peakPrice" inputMode="numeric" defaultValue={live ? "" : "210,000"} />
-                <BoxInput label="Peak season" name="peakSeason" defaultValue={live ? "" : "October–February"} />
+                <BoxInput label="Peak season rate (PKR)" name="peakPrice" inputMode="numeric" defaultValue="" />
+                <BoxInput label="Peak season" name="peakSeason" defaultValue="" />
               </div>
               <BoxInput form="package-form" label="Included" name="included" defaultValue={pkg?.description ?? ""} />
             </fieldset>
@@ -248,7 +233,7 @@ export function ListingEditor({
               <Button type="submit" form="package-form" className="w-full sm:w-52" loading={packagePending} loadingLabel="Saving…">
                 Save package
               </Button>
-              {live && pkg && (
+              {pkg && (
                 <Button type="submit" form="package-delete" variant="secondary" className="w-full sm:w-auto" loading={deletePending} loadingLabel="Deleting…">
                   Delete package
                 </Button>

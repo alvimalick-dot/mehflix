@@ -3,9 +3,8 @@
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { api, ApiError, describeApiError, getAccessToken } from "@/lib/api/client";
+import { api, ApiError, describeApiError } from "@/lib/api/client";
 import { addHours, isUuid, parseDateRange, pktInstant } from "@/lib/api/host-format";
-import { AUTH_MODE } from "@/lib/api/session-constants";
 
 export type HostActionState = { error?: string; info?: string };
 
@@ -17,21 +16,9 @@ function field(form: FormData, name: string) {
 const idOf = (res: unknown) =>
   res && typeof res === "object" ? ((res as { id?: string; data?: { id?: string } }).id ?? (res as { data?: { id?: string } }).data?.id) : undefined;
 
-/** Signed out in optional-auth mode: keep the designed prototype walkable instead of failing. */
-async function demoMode() {
-  return AUTH_MODE === "optional" && !(await getAccessToken());
-}
-
 /* ------------------------------------------------------------------ */
 /* Events                                                              */
 /* ------------------------------------------------------------------ */
-
-const TYPE_CODES: Record<string, string> = {
-  corporate: "corporate_event",
-  concert: "concert",
-  birthday: "private_party",
-  wedding: "wedding",
-};
 
 type WizardPlan = {
   type: string;
@@ -48,7 +35,6 @@ type WizardPlan = {
 
 /** Event wizard submit: POST /api/events, then POST /api/events/:id/sessions for each session. */
 export async function createEventFromWizard(_prev: HostActionState, form: FormData): Promise<HostActionState> {
-  if (await demoMode()) redirect("/host/events/brand-futures-2027");
 
   let plan: WizardPlan;
   try {
@@ -71,8 +57,8 @@ export async function createEventFromWizard(_prev: HostActionState, form: FormDa
       body: {
         title: plan.name.trim(),
         description: description ? description.slice(0, 2000) : undefined,
-        typeCode: TYPE_CODES[plan.type],
-        citySlug: plan.city ? plan.city.toLowerCase().replace(/\s+/g, "-") : undefined,
+        typeCode: plan.type || undefined,
+        citySlug: plan.city || undefined,
         guestCount: Number.isFinite(guests) && guests > 0 ? guests : undefined,
         // API money is minor units (paisa)
         budgetMin: plan.budgetMin > 0 ? Math.round(plan.budgetMin * 100) : undefined,

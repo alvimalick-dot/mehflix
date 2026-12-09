@@ -1,7 +1,8 @@
 import { ButtonLink, Display } from "@/components/ui";
 import type { RunLine } from "@/components/ui/production";
 import { cn } from "@/lib/cn";
-import { statusBand, statusText, type LineVendor } from "@/lib/mock-host";
+import { statusBand, statusText } from "@/lib/host-ui";
+import type { LineVendor } from "@/lib/types/host";
 
 /** Run-sheet line details: title, call time, status band, vendors, close. */
 export function LineDetail({
@@ -22,7 +23,7 @@ export function LineDetail({
       : line.status === "add"
         ? { label: "Find vendors", href: "/search" }
         : line.status === "booked" || line.status === "paid"
-          ? { label: "View booking", href: line.href ?? "/host/bookings/MF-204" }
+          ? { label: "View booking", href: line.href ?? "/host/bookings" }
           : line.href
             ? { label: "View booking", href: line.href }
             : null;

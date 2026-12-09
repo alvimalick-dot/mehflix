@@ -1,21 +1,27 @@
 import Link from "next/link";
-import { Display, PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
+import { Display, PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { getNotifications } from "@/lib/api/admin";
-import { load } from "@/lib/api/load";
+import { loadOrError } from "@/lib/api/load";
 import { cn } from "@/lib/cn";
-import { adminNotifications } from "@/lib/mock-admin";
 
 export const metadata = { title: "Notifications · MEHFLIX admin" };
 
 export default async function AdminNotificationsPage() {
-  const loaded = await load(getNotifications, () => ({ items: adminNotifications, total: adminNotifications.length }), { needsAuth: true });
+  const loaded = await loadOrError(getNotifications, { signInNext: "/admin/notifications" });
+  if (!loaded.ok) {
+    return (
+      <div>
+        <PageHeader crumbs={[{ label: "Notifications", href: "/admin/notifications" }, { label: "Operations" }]} title="Notifications" />
+        <LoadError message={loaded.message} retryHref="/admin/notifications" />
+      </div>
+    );
+  }
   const items = loaded.data.items;
   const unread = items.filter((n) => n.unread).length;
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Notifications", href: "/admin/notifications" }, { label: "Operations" }]}
         title="Notifications"
@@ -50,7 +56,6 @@ export default async function AdminNotificationsPage() {
           </ul>
         )}
       </section>
-      <StateStrip empty="No records to display" error="Couldn't load notifications" emptyAction="Clear filters" />
     </div>
   );
 }

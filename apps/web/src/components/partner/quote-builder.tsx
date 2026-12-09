@@ -4,21 +4,22 @@ import Link from "next/link";
 import { useId, useState, useTransition } from "react";
 import { sendQuote } from "@/app/actions/partner";
 import { Button, ButtonLink, Card, Display, PageHeader } from "@/components/ui";
-import type { Revision } from "@/components/ui/production";
 import { pkr } from "@/lib/cn";
-import { draftQuote, partner, type PartnerRequest, type QuoteLine } from "@/lib/mock-partner";
+import type { PartnerRequest, QuoteLine } from "@/lib/types/partner";
 import { BoxInput, RevisionHistory } from "./index";
 
 const toNumber = (v: string) => Number(v.replace(/[^\d]/g, "")) || 0;
 
 /** Line-item quote builder with a live PDF-style preview. */
-export function QuoteBuilder({ request, revisions }: { request: PartnerRequest; revisions: Revision[] }) {
+export function QuoteBuilder({ request, vendorName, category }: { request: PartnerRequest; vendorName: string; category: string }) {
   const uid = useId();
-  const [lines, setLines] = useState<QuoteLine[]>(draftQuote.lines);
-  const [inclusions, setInclusions] = useState(draftQuote.inclusions);
-  const [validUntil, setValidUntil] = useState(draftQuote.validUntil);
-  const [advancePct, setAdvancePct] = useState(draftQuote.advancePct);
-  const [terms, setTerms] = useState(draftQuote.terms);
+  const revisions = request.revisions;
+  const revisionNo = revisions.length + 1;
+  const [lines, setLines] = useState<QuoteLine[]>([{ id: `${uid}-1`, label: "", amount: 0 }]);
+  const [inclusions, setInclusions] = useState("");
+  const [validUntil, setValidUntil] = useState("");
+  const [advancePct, setAdvancePct] = useState(0);
+  const [terms, setTerms] = useState("");
   const [sent, setSent] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +43,8 @@ export function QuoteBuilder({ request, revisions }: { request: PartnerRequest; 
         }
         subtitle={
           <>
-            {request.event} · {partner.category} · Quote #{request.quoteId}
+            {request.event}
+            {category && ` · ${category}`} · Revision {revisionNo}
             <span className="block sm:hidden">{pkr(total)} total</span>
           </>
         }
@@ -52,7 +54,7 @@ export function QuoteBuilder({ request, revisions }: { request: PartnerRequest; 
         <div role="status" className="mb-6 flex flex-wrap items-center justify-between gap-4 border-[1.5px] border-ink bg-rev-blue p-4">
           <p className="font-bold tnum">
             <span aria-hidden>✓ </span>
-            {pkr(total)} quote sent to {request.client}.
+            {pkr(total)} quote sent to the client.
             {note && <span className="block text-sm font-normal">{note}</span>}
           </p>
           <Link href="/partner/requests" className="inline-flex min-h-11 items-center font-bold underline-offset-4 hover:underline">
@@ -114,9 +116,9 @@ export function QuoteBuilder({ request, revisions }: { request: PartnerRequest; 
               >
                 <span aria-hidden>+</span> Add line item
               </button>
-              <BoxInput label="Inclusions" value={inclusions} onChange={(e) => setInclusions(e.target.value)} />
+              <BoxInput label="Inclusions" placeholder="What the price includes" value={inclusions} onChange={(e) => setInclusions(e.target.value)} />
               <div className="grid gap-3 sm:grid-cols-2">
-                <BoxInput label="Valid through" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
+                <BoxInput label="Valid through" type="date" value={validUntil} onChange={(e) => setValidUntil(e.target.value)} />
                 <BoxInput
                   label="Protected advance (%)"
                   inputMode="numeric"
@@ -124,7 +126,7 @@ export function QuoteBuilder({ request, revisions }: { request: PartnerRequest; 
                   onChange={(e) => setAdvancePct(Math.min(100, toNumber(e.target.value)))}
                 />
               </div>
-              <BoxInput label="Terms" value={terms} onChange={(e) => setTerms(e.target.value)} />
+              <BoxInput label="Terms" placeholder="Anything the client should know" value={terms} onChange={(e) => setTerms(e.target.value)} />
             </fieldset>
 
             {error && (
@@ -133,9 +135,11 @@ export function QuoteBuilder({ request, revisions }: { request: PartnerRequest; 
               </p>
             )}
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-end lg:mt-auto lg:pt-12">
-              <ButtonLink href={`/partner/requests/${request.id}/revisions`} variant="secondary" className="lg:hidden">
-                View revision history
-              </ButtonLink>
+              {revisions.length > 0 && (
+                <ButtonLink href={`/partner/requests/${request.id}/revisions`} variant="secondary" className="lg:hidden">
+                  View revision history
+                </ButtonLink>
+              )}
               <Button type="submit" disabled={total === 0 || sending} loading={sending} loadingLabel="Sending…" className="tnum sm:min-w-60">
                 Send {pkr(total)} quote
               </Button>
@@ -144,13 +148,12 @@ export function QuoteBuilder({ request, revisions }: { request: PartnerRequest; 
         </Card>
 
         <Card title="Quote PDF preview" className="flex flex-col" bodyClassName="flex flex-1 flex-col gap-5">
-          <article aria-label={`Quote ${request.quoteId} preview`} className="border border-line bg-paper p-4 text-[15px] leading-snug tnum">
-            <p className="text-sm font-bold">{partner.name}</p>
+          <article aria-label={`Quote revision ${revisionNo} preview`} className="border border-line bg-paper p-4 text-[15px] leading-snug tnum">
+            <p className="text-sm font-bold">{vendorName}</p>
             <Display as="h3" className="mt-4 text-[2rem]">
-              Quote #{request.quoteId}
+              Quote · Revision {revisionNo}
             </Display>
-            <p className="mt-6">Bill to: {request.company}</p>
-            <p>
+            <p className="mt-6">
               Event: {request.event} · {request.date}
             </p>
             <dl className="mt-4 grid max-w-sm grid-cols-[1fr_auto] gap-x-6">
@@ -167,12 +170,14 @@ export function QuoteBuilder({ request, revisions }: { request: PartnerRequest; 
               <dt>Advance due ({advancePct}%)</dt>
               <dd className="text-right">{pkr(advance)}</dd>
             </dl>
-            <p className="mt-4 text-sm text-muted">
-              {inclusions}. Valid through {validUntil}. {terms}.
-            </p>
+            {(inclusions || validUntil || terms) && (
+              <p className="mt-4 text-sm text-muted">
+                {[inclusions, validUntil && `Valid through ${validUntil}`, terms].filter(Boolean).join(". ")}.
+              </p>
+            )}
           </article>
 
-          <RevisionHistory revisions={revisions} className="hidden lg:block" />
+          {revisions.length > 0 && <RevisionHistory revisions={revisions} className="hidden lg:block" />}
 
           <Button type="button" variant="secondary" onClick={() => window.print()} className="no-print w-full sm:w-48">
             Download PDF

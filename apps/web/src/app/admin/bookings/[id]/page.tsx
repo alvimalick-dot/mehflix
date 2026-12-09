@@ -1,28 +1,33 @@
 import { notFound } from "next/navigation";
-import { Display, PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
+import { Display, PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { DisputeResolution } from "@/components/admin/dispute-resolution";
 import { BoxStatic } from "@/components/admin/fields";
-import { getDispute, getRefundTarget, shortId, type RefundTarget } from "@/lib/api/admin";
-import { load } from "@/lib/api/load";
+import { getDispute, getRefundTarget, isUuid, shortId, type RefundTarget } from "@/lib/api/admin";
+import { ApiError } from "@/lib/api/client";
+import { loadOrError } from "@/lib/api/load";
 import { pkr } from "@/lib/cn";
-import { disputeById, refundRules, resolutionTypes, type Dispute } from "@/lib/mock-admin";
+import { resolutionTypes } from "@/lib/admin-ui";
+import type { Dispute } from "@/lib/types/admin";
 
 type Detail = { dispute: Dispute; refund: RefundTarget | null };
 
-/** Live dispute by API id; demo ids (D-083) and API 400/404s fall back to the demo record, if any. */
+/** Dispute by API id. Null when the id is not a dispute (the page 404s). */
 function loadDispute(id: string) {
-  return load<Detail | null>(
+  return loadOrError<Detail | null>(
     async () => {
-      const dispute = await getDispute(id);
+      if (!isUuid(id)) return null;
+      let dispute: Dispute;
+      try {
+        dispute = await getDispute(id);
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 404 || err.status === 400)) return null;
+        throw err;
+      }
       const refund = dispute.bookingId ? await getRefundTarget(dispute.bookingId) : null;
       return { dispute: refund && dispute.advance === null ? { ...dispute, advance: refund.advance } : dispute, refund };
     },
-    () => {
-      const d = disputeById(id);
-      return d ? { dispute: d, refund: null } : null;
-    },
-    { needsAuth: true },
+    { signInNext: `/admin/bookings/${id}` },
   );
 }
 
@@ -31,15 +36,22 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 }
 
 export default async function DisputeDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const loaded = await loadDispute((await params).id);
+  const { id } = await params;
+  const loaded = await loadDispute(id);
+  if (!loaded.ok) {
+    return (
+      <div>
+        <PageHeader crumbs={[{ label: "Bookings & disputes", href: "/admin/bookings" }, { label: "Operations" }]} title="Dispute" />
+        <LoadError message={loaded.message} retryHref={`/admin/bookings/${id}`} />
+      </div>
+    );
+  }
   if (!loaded.data) notFound();
   const { dispute: d, refund } = loaded.data;
-  const live = loaded.source === "api";
   const closed = d.status === "Resolved" || d.status === "Rejected";
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Bookings & disputes", href: "/admin/bookings" }, { label: "Operations" }]}
         title={`Dispute #${shortId(d.id)}`}
@@ -75,12 +87,10 @@ export default async function DisputeDetailPage({ params }: { params: Promise<{ 
           resolved={closed}
           closedNote={d.status === "Rejected" ? "This case is closed." : undefined}
           outcomes={resolutionTypes}
-          rules={refundRules}
-          disputeId={live ? d.id : undefined}
-          refund={live ? refund : undefined}
+          disputeId={d.id}
+          refund={refund}
         />
       </div>
-      <StateStrip empty="No records to display" error="Couldn't load bookings & disputes" emptyAction="Clear filters" />
     </div>
   );
 }

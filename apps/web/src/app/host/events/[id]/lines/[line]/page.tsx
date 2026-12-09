@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LineDetail } from "@/components/host/line-detail";
-import { Breadcrumb, StateStrip, StatusPill } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
+import { Breadcrumb, StatusPill } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { loadHostEvent } from "@/lib/api/host";
 import { cn } from "@/lib/cn";
 
@@ -11,7 +11,7 @@ type Params = Promise<{ id: string; line: string }>;
 
 async function resolve(id: string, line: string) {
   const loaded = await loadHostEvent(id);
-  const view = loaded.data;
+  const view = loaded.ok ? loaded.data : null;
   const idx = Number(line) - 1;
   const l = view?.event.lines[idx];
   return { loaded, r: view && l ? { event: view.event, x: view.extras, idx, line: l } : null };
@@ -26,13 +26,20 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 export default async function LinePage({ params }: { params: Params }) {
   const { id, line } = await params;
   const { loaded, r } = await resolve(id, line);
+  if (!loaded.ok) {
+    return (
+      <div>
+        <Breadcrumb items={[{ label: "My events", href: "/host/events" }, { label: "Run sheet line" }]} className="mb-6" />
+        <LoadError message={loaded.message} retryHref={`/host/events/${id}/lines/${line}`} />
+      </div>
+    );
+  }
   if (!r) notFound();
   const { event, idx, x } = r;
   const back = `/host/events/${event.id}`;
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <Breadcrumb
         items={[
           { label: "My events", href: "/host/events" },
@@ -69,8 +76,6 @@ export default async function LinePage({ params }: { params: Params }) {
           </ul>
         </nav>
       </div>
-
-      <StateStrip empty="No vendors on this line yet" error="Couldn't load this line" emptyAction="Back to run sheet" />
     </div>
   );
 }

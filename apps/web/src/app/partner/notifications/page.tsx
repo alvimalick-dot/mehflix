@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { Button, PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
+import { Button, PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { markAllNotificationsRead, openNotification } from "@/app/actions/partner";
-import { load } from "@/lib/api/load";
-import { demoNotifications, getNotifications, type PartnerNotification } from "@/lib/api/partner";
+import { loadOrError } from "@/lib/api/load";
+import { getNotifications, type PartnerNotification } from "@/lib/api/partner";
 import { cn } from "@/lib/cn";
 
 export const metadata = { title: "Notifications · Partner workspace · MEHFLIX" };
@@ -25,8 +25,15 @@ function Body({ n }: { n: PartnerNotification }) {
 }
 
 export default async function NotificationsPage() {
-  const loaded = await load(getNotifications, demoNotifications, { needsAuth: true });
-  const live = loaded.source === "api";
+  const loaded = await loadOrError(getNotifications, { signInNext: "/partner/notifications" });
+  if (!loaded.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Notifications" }, { label: "Partner" }]} title="Notifications" />
+        <LoadError message={loaded.message} retryHref="/partner/notifications" />
+      </>
+    );
+  }
   const items = loaded.data;
   const unread = items.filter((n) => n.unread).length;
   const row = (n: PartnerNotification) =>
@@ -34,13 +41,12 @@ export default async function NotificationsPage() {
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Notifications" }, { label: "Partner" }]}
         title="Notifications"
         subtitle={`${unread} unread · Requests, payments and verification`}
         actions={
-          live && unread > 0 ? (
+          unread > 0 ? (
             <form action={markAllNotificationsRead}>
               <Button type="submit" variant="secondary" className="w-full sm:w-52">
                 Mark all as read
@@ -55,7 +61,7 @@ export default async function NotificationsPage() {
         <ul className="flex max-w-3xl flex-col gap-3">
           {items.map((n) => (
             <li key={n.id}>
-              {live && n.unread ? (
+              {n.unread ? (
                 // Opening an unread notification marks it read, then follows its link.
                 <form action={openNotification}>
                   <input type="hidden" name="id" value={n.id} />
@@ -73,7 +79,6 @@ export default async function NotificationsPage() {
           ))}
         </ul>
       )}
-      <StateStrip empty="No notifications yet" error="Couldn’t load notifications" />
     </>
   );
 }

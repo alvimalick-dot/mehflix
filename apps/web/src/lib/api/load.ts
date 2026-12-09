@@ -1,47 +1,35 @@
 /**
- * Load data from the API, falling back to demo data so screens never break
- * while the backend is offline or an endpoint is still changing.
+ * Load data from the API. `loadOrError` never invents data: on failure the page gets a readable
+ * message to show in `<LoadError>` (`error.isAuth` tells the page the session was not accepted).
  */
-import { ApiError, getAccessToken } from "./client";
-import { AUTH_MODE } from "./session-constants";
+import { redirect, unstable_rethrow } from "next/navigation";
+import { ApiError, describeApiError } from "./client";
 
-export type Source = "api" | "demo";
+export type LoadResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: ApiError | Error; message: string };
 
-export type Loaded<T> = {
-  data: T;
-  source: Source;
-  /** Why demo data is showing (shown in the DataSourceBadge). */
-  reason?: string;
+type LoadOptions = {
+  /** Path to come back to: a 401 (signed out / expired session) redirects to sign-in instead of showing an error. */
+  signInNext?: string;
 };
 
-type Options = {
-  /** Endpoint needs a signed-in user. Signed out → demo data (optional mode) or the caller's sign-in redirect. */
-  needsAuth?: boolean;
-};
-
-export async function load<T>(fetcher: () => Promise<T>, demo: T | (() => T), opts: Options = {}): Promise<Loaded<T>> {
-  const fallback = () => (typeof demo === "function" ? (demo as () => T)() : demo);
-
-  if (opts.needsAuth && !(await getAccessToken())) {
-    return { data: fallback(), source: "demo", reason: "Signed out — showing demo data." };
-  }
-
+export async function loadOrError<T>(fetcher: () => Promise<T>, opts: LoadOptions = {}): Promise<LoadResult<T>> {
   try {
-    return { data: await fetcher(), source: "api" };
+    return { ok: true, data: await fetcher() };
   } catch (err) {
+    // Let Next.js control-flow errors (redirect, notFound, dynamic rendering bail-out) through untouched.
+    unstable_rethrow(err);
     if (err instanceof ApiError) {
-      if (err.isAuth && AUTH_MODE === "required") throw err; // let the page redirect / show an auth error
-      const reason = err.isNetwork
-        ? "API offline — showing demo data."
-        : err.isAuth
-          ? "Session not accepted by the API — showing demo data."
-          : `API error ${err.status}: ${err.message} — showing demo data.`;
-      if (!err.isNetwork) console.warn(`[mehflix api] ${reason}`);
-      return { data: fallback(), source: "demo", reason };
+      if (err.status === 401 && opts.signInNext) redirect(`/sign-in?next=${encodeURIComponent(opts.signInNext)}`);
+      if (!err.isNetwork) console.warn(`[mehflix api] ${err.status}: ${err.message}`);
+      const message =
+        err.status === 401 ? "Your session has ended. Sign in again to continue." : err.status === 403 ? "Your account doesn’t have access to this page." : describeApiError(err);
+      return { ok: false, error: err, message };
     }
-    // An adapter threw: the API response shape changed. Fall back but make it loud in the server log.
-    console.error("[mehflix api] could not adapt API response:", err);
-    return { data: fallback(), source: "demo", reason: "API response changed shape — showing demo data." };
+    console.error("[mehflix api] could not read API response:", err);
+    const error = err instanceof Error ? err : new Error(String(err));
+    return { ok: false, error, message: "We couldn’t read the response from Mehflix. Try again in a moment." };
   }
 }
 

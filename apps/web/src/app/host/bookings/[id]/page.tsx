@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ButtonLink, buttonClass, Display, PageHeader, StateStrip } from "@/components/ui";
+import { ButtonLink, buttonClass, Display, PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { BookingTicket } from "@/components/ui/production";
 import { ScreenLabel, StickyActions } from "@/components/host-quotes/bits";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { bookingRef, loadBooking } from "@/lib/api/host";
 import { cn, pkr } from "@/lib/cn";
-import { bookingStages, type Booking } from "@/lib/mock-host-bookings";
+import { bookingStages } from "@/lib/host-ui";
+import type { Booking } from "@/lib/types/host";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
@@ -29,6 +30,14 @@ function invoiceHref(b: Booking) {
 export default async function BookingDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const loaded = await loadBooking(id);
+  if (!loaded.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Bookings", href: "/host/bookings" }, { label: "Booking" }]} title="Booking" />
+        <LoadError message={loaded.message} retryHref={`/host/bookings/${id}`} />
+      </>
+    );
+  }
   const b = loaded.data;
   if (!b) notFound();
   const ref = bookingRef(b.id);
@@ -50,7 +59,6 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <ScreenLabel>01 / Booking detail</ScreenLabel>
       <PageHeader
         crumbs={[{ label: "Bookings", href: "/host/bookings" }, { label: `#${ref}` }]}
@@ -123,14 +131,10 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
           </h3>
           <details className="group mt-2 text-sm text-muted">
             <summary className="flex min-h-8 cursor-pointer list-none items-center gap-1 hover:underline [&::-webkit-details-marker]:hidden">
-              View the terms of your protected advance.
+              About cancellations and refunds.
               <span aria-hidden className="group-open:rotate-180">⌄</span>
             </summary>
-            <ul className="mt-2 list-disc space-y-1 pl-5 text-ink">
-              <li>MEHFLIX holds your {pkr(b.advance)} advance until you confirm completion.</li>
-              <li>If the vendor cancels, the full advance comes back to you within 7 working days.</li>
-              <li>If you cancel 14 or more days before {b.date}, 80% of the advance is refunded.</li>
-            </ul>
+            <p className="mt-2 text-ink">Cancellation and refund terms for this booking are confirmed by the Mehflix team. Contact us before you cancel.</p>
           </details>
         </section>
       </div>
@@ -159,12 +163,6 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
         </div>
       </div>
 
-      {/* Call sheets have no API yet: demo bookings only. */}
-      {!b.live && (
-        <Link href={`/host/events/${b.eventId}/call-sheets`} className={buttonClass("secondary", "md", "mt-4 w-full md:mt-8 md:w-57")}>
-          Vendor call sheet
-        </Link>
-      )}
 
       <StickyActions className="md:hidden">
         {next && (
@@ -191,8 +189,6 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
           advance={b.advance}
         />
       </section>
-
-      <StateStrip empty="No booking details yet" error="Couldn’t load booking" />
     </>
   );
 }

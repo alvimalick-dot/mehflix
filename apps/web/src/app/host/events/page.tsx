@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ButtonLink, EmptyState, PageHeader, StateStrip, Tabs } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
-import { demoEventTabs, getEventTabs } from "@/lib/api/host";
-import { load } from "@/lib/api/load";
-import type { EventSummary } from "@/lib/mock-host";
+import { ButtonLink, EmptyState, PageHeader, Tabs } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
+import { getEventTabs } from "@/lib/api/host";
+import { loadOrError } from "@/lib/api/load";
+import type { EventSummary } from "@/lib/types/host";
 
 export const metadata: Metadata = { title: "My events" };
 
@@ -18,7 +18,15 @@ const pad = (n: number) => String(n).padStart(2, "0");
 
 export default async function MyEventsPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { tab } = await searchParams;
-  const loaded = await load(getEventTabs, demoEventTabs, { needsAuth: true });
+  const loaded = await loadOrError(getEventTabs, { signInNext: "/host/events" });
+  if (!loaded.ok) {
+    return (
+      <div>
+        <PageHeader crumbs={[{ label: "My events" }]} title="My events" />
+        <LoadError message={loaded.message} retryHref="/host/events" />
+      </div>
+    );
+  }
   const TABS = TAB_KEYS.map((t) => ({ ...t, items: loaded.data[t.key] }));
   const active = Math.max(
     0,
@@ -28,9 +36,8 @@ export default async function MyEventsPage({ searchParams }: { searchParams: Pro
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
-        crumbs={[{ label: "My events", href: "/host/events" }, { label: "MEHFLIX" }]}
+        crumbs={[{ label: "Overview", href: "/host" }, { label: "My events" }]}
         title="My events"
         subtitle="Plan and track your upcoming gatherings."
         actions={
@@ -69,8 +76,6 @@ export default async function MyEventsPage({ searchParams }: { searchParams: Pro
           action={<ButtonLink href="/host/events/new">Create event</ButtonLink>}
         />
       )}
-
-      <StateStrip empty="No events yet" error="Couldn't load your events" />
     </div>
   );
 }
