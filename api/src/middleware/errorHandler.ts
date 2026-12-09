@@ -3,6 +3,7 @@ import { ZodError } from "zod";
 import { Prisma } from "@prisma/client";
 import { AppError } from "../lib/errors";
 import { logger } from "../lib/logger";
+import { captureException } from "../lib/sentry";
 import { env } from "../config/env";
 
 export function notFoundHandler(_req: Request, res: Response): void {
@@ -20,7 +21,10 @@ function isBodyParseError(err: unknown): boolean {
 
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction): void {
   if (err instanceof AppError) {
-    if (err.statusCode >= 500) logger.error({ err }, err.message);
+    if (err.statusCode >= 500) {
+      logger.error({ err }, err.message);
+      captureException(err);
+    }
     const body: Record<string, unknown> = { error: err.message };
     if (err.details !== undefined) body.details = err.details;
     res.status(err.statusCode).json(body);
@@ -51,6 +55,7 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
   }
 
   logger.error({ err }, "unhandled error");
+  captureException(err);
   res.status(500).json({
     error: env.NODE_ENV === "production" ? "Internal server error" : (err as Error)?.message ?? "Unknown error",
   });

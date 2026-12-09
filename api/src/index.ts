@@ -2,6 +2,9 @@ import { createApp } from "./app";
 import { env } from "./config/env";
 import { prisma } from "./config/prisma";
 import { runExpirySweep } from "./jobs/expiry";
+import { initSentry } from "./lib/sentry";
+
+initSentry();
 
 const app = createApp();
 

@@ -68,15 +68,54 @@ export async function expireStaleQuotes(now = new Date()): Promise<number> {
   return expired;
 }
 
+/** Notify participants about upcoming accepted/paid bookings exactly once each. */
+export async function sendBookingReminders(now = new Date(), leadHours = 24): Promise<number> {
+  const windowEnd = new Date(now.getTime() + leadHours * 3_600_000);
+  const upcoming = await prisma.booking.findMany({
+    where: {
+      status: { in: ["accepted", "paid"] },
+      deletedAt: null,
+      startAt: { gte: now, lte: windowEnd },
+    },
+    select: { id: true, customerUserId: true, startAt: true, vendor: { select: { ownerUserId: true } } },
+    take: 500,
+  });
+
+  let sent = 0;
+  for (const booking of upcoming) {
+    const recipients = new Set([booking.customerUserId, booking.vendor.ownerUserId]);
+    for (const userId of recipients) {
+      const already = await prisma.notification.findFirst({
+        where: {
+          userId,
+          type: "booking.reminder",
+          payload: { path: ["bookingId"], equals: booking.id },
+        },
+        select: { id: true },
+      });
+      if (already) continue;
+      await notify({
+        userId,
+        type: "booking.reminder",
+        payload: { bookingId: booking.id, startAt: booking.startAt.toISOString(), leadHours },
+      });
+      sent += 1;
+    }
+  }
+  return sent;
+}
+
 export interface ExpirySweepResult {
   expiredBookings: number;
   expiredQuotes: number;
+  remindersSent: number;
 }
 
 export async function runExpirySweep(now = new Date()): Promise<ExpirySweepResult> {
-  const [expiredBookings, expiredQuotes] = await Promise.all([
+  const [expiredBookings, expiredQuotes, remindersSent] = await Promise.all([
     expireStaleBookings(now),
     expireStaleQuotes(now),
+    sendBookingReminders(now),
   ]);
-  return { expiredBookings, expiredQuotes };
+  return { expiredBookings, expiredQuotes, remindersSent };
 }

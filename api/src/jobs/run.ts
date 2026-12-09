@@ -6,7 +6,7 @@ async function main(): Promise<void> {
   const result = await runExpirySweep();
   const rankedVendors = await recomputeAllVendorRankings();
   console.log(
-    `[jobs] expiredBookings=${result.expiredBookings} expiredQuotes=${result.expiredQuotes} rankedVendors=${rankedVendors}`,
+    `[jobs] expiredBookings=${result.expiredBookings} expiredQuotes=${result.expiredQuotes} remindersSent=${result.remindersSent} rankedVendors=${rankedVendors}`,
   );
 }
 

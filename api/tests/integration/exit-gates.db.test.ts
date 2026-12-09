@@ -6,8 +6,10 @@ import { ConflictError } from "../../src/lib/errors";
 import * as bookingService from "../../src/modules/bookings/booking.service";
 import * as subscriptionService from "../../src/modules/subscriptions/subscription.service";
 import * as adminService from "../../src/modules/admin/admin.service";
-import { recomputeVendorRanking } from "../../src/modules/vendors/ranking.service";
-import { expireStaleBookings, expireStaleQuotes } from "../../src/jobs/expiry";
+import * as vendorService from "../../src/modules/vendors/vendor.service";
+import * as eventService from "../../src/modules/events/event.service";
+import { computeRankingScore, recomputeVendorRanking } from "../../src/modules/vendors/ranking.service";
+import { expireStaleBookings, expireStaleQuotes, sendBookingReminders } from "../../src/jobs/expiry";
 import { getPaymentProvider } from "../../src/lib/payments/provider";
 
 const enabled = process.env.RUN_DB_TESTS === "1";
@@ -514,6 +516,27 @@ describe("exit gate: expiry jobs", { skip: !enabled ? reason : false }, () => {
     const quoteRow = await prisma.quote.findUniqueOrThrow({ where: { id: quote.id } });
     assert.equal(quoteRow.status, "expired");
   });
+
+  test("upcoming booking reminders are sent once per participant", async () => {
+    const start = new Date(Date.now() + 12 * 3_600_000);
+    const booking = await createBooking({
+      customerUserId: customerAId,
+      eventSessionId: sessionBId,
+      startAt: start.toISOString(),
+      endAt: new Date(start.getTime() + 3_600_000).toISOString(),
+      status: "accepted",
+    });
+
+    await sendBookingReminders();
+    const countFor = () =>
+      prisma.notification.count({
+        where: { type: "booking.reminder", payload: { path: ["bookingId"], equals: booking.id } },
+      });
+    assert.equal(await countFor(), 2, "customer and vendor should each be reminded");
+
+    await sendBookingReminders();
+    assert.equal(await countFor(), 2, "a second sweep must not duplicate reminders");
+  });
 });
 
 describe("exit gate: vendor subscriptions", { skip: !enabled ? reason : false }, () => {
@@ -570,6 +593,49 @@ describe("exit gate: vendor ranking signals", { skip: !enabled ? reason : false 
 
     const afterFeatured = await recomputeVendorRanking(vendorId);
     assert.ok(afterFeatured > afterBooking + 500, "featured placement must add a large boost");
+  });
+
+  test("faster first response produces a higher score", () => {
+    const base = {
+      trustTier: "verified" as const,
+      ratingAvg: 4,
+      ratingCount: 10,
+      completedBookings: 5,
+      featured: false,
+    };
+    const fast = computeRankingScore({ ...base, avgResponseHours: 1 });
+    const slow = computeRankingScore({ ...base, avgResponseHours: 48 });
+    assert.ok(fast - slow >= 99, "a 1h first response should outrank a 48h response");
+  });
+});
+
+describe("exit gate: public visibility filters", { skip: !enabled ? reason : false }, () => {
+  test("suspended vendors disappear from public detail and listing", async () => {
+    const slug = `e2e-vendor-${tag}`;
+    await prisma.vendor.update({ where: { id: vendorId }, data: { suspendedAt: new Date() } });
+    try {
+      await assert.rejects(vendorService.getVendorBySlug(slug), /not found/i);
+      const listed = await vendorService.listVendors({ page: 1, pageSize: 50 });
+      assert.ok(
+        !listed.data.some((vendor) => (vendor as { id?: string }).id === vendorId),
+        "suspended vendor must not appear in public listings",
+      );
+    } finally {
+      await prisma.vendor.update({ where: { id: vendorId }, data: { suspendedAt: null } });
+    }
+  });
+
+  test("soft-deleted events are hidden from the owner's list", async () => {
+    const event = await prisma.event.create({
+      data: { customerUserId: customerAId, title: `E2E Hidden Event ${tag}` },
+    });
+    try {
+      await prisma.event.update({ where: { id: event.id }, data: { deletedAt: new Date() } });
+      const events = await eventService.listEvents(customerAId);
+      assert.ok(!events.some((row) => row.id === event.id), "soft-deleted event must be hidden");
+    } finally {
+      await prisma.event.delete({ where: { id: event.id } });
+    }
   });
 });
 
