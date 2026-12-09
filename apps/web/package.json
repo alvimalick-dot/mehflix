@@ -6,7 +6,8 @@
     "dev": "next dev --port 3000",
     "build": "next build",
     "start": "next start --port 3000",
-    "typecheck": "tsc --noEmit && node scripts/check-no-mock.mjs"
+    "typecheck": "tsc --noEmit && node scripts/check-no-mock.mjs",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@mehflix/shared": "workspace:*",
@@ -19,6 +20,7 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^22.9.0",
     "@types/react": "^19.2.0",

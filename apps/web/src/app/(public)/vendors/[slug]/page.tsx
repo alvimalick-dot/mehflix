@@ -57,7 +57,7 @@ export default async function VendorPage({
   const sp = await searchParams;
   const plan = await readPlan();
   const today = pktToday();
-  const planDays = (plan?.sessions ?? []).map((s) => s.date).filter((d) => d >= today);
+  const planDays = [...new Set((plan?.sessions ?? []).map((s) => s.date).filter((d) => d >= today))].sort();
   const askedMonth = typeof sp.month === "string" && MONTH.test(sp.month) ? sp.month : undefined;
   const month = askedMonth ?? (planDays[0] ?? today).slice(0, 7);
 

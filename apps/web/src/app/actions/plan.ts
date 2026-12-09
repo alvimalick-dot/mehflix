@@ -20,6 +20,12 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG = /^[a-z0-9_-]{2,80}$/;
 
+function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
 function todayPkt(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date());
 }
@@ -39,7 +45,8 @@ async function defaultSessions(eventType: string, date: string): Promise<GuestPl
   const types = await getEventTypes().catch(() => []);
   const defs = types.find((t) => t.code === eventType)?.defaultSessions ?? [];
   const list = defs.length ? defs : [{ name: "Event", start: "18:00", end: "23:00" }];
-  return list.slice(0, 10).map((s, i) => ({ key: `s${i + 1}`, name: s.name.slice(0, 80), date, start: s.start, end: s.end }));
+  // One function per day, starting on the chosen date (Mehndi → Barat → Walima).
+  return list.slice(0, 10).map((s, i) => ({ key: `s${i + 1}`, name: s.name.slice(0, 80), date: addDays(date, i), start: s.start, end: s.end }));
 }
 
 /* ------------------------------------------------------------------ */

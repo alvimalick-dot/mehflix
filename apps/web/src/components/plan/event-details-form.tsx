@@ -38,7 +38,13 @@ export function EventDetailsForm({
 
   function fillUsualDays() {
     if (!type?.defaultSessions.length) return;
-    setSessions(type.defaultSessions.map((s, i) => ({ key: `s${i + 1}`, name: s.name, date: firstDate, start: s.start, end: s.end })));
+    const dayAfter = (i: number) => {
+      if (!firstDate) return "";
+      const d = new Date(`${firstDate}T00:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + i);
+      return d.toISOString().slice(0, 10);
+    };
+    setSessions(type.defaultSessions.map((s, i) => ({ key: `s${i + 1}`, name: s.name, date: dayAfter(i), start: s.start, end: s.end })));
   }
 
   function update(i: number, patch: Partial<Session>) {

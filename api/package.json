@@ -15,7 +15,8 @@
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "e2e:tokens": "tsx scripts/e2e-tokens.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
