@@ -1,7 +1,8 @@
 import { ButtonLink, Display } from "@/components/ui";
 import type { RunLine } from "@/components/ui/production";
 import { cn } from "@/lib/cn";
-import { statusBand, statusText, type LineVendor } from "@/lib/mock-host";
+import { statusBand, statusText } from "@/lib/mock-host";
+import type { LineVendor } from "@/lib/types/host";
 
 /** Run-sheet line details: title, call time, status band, vendors, close. */
 export function LineDetail({

@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { DataTable, type TableRow } from "@/components/admin/data-table";
 import { getVerificationQueue } from "@/lib/api/admin";
 import { load } from "@/lib/api/load";
@@ -47,7 +46,6 @@ export default async function VerificationQueuePage() {
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Verification", href: "/admin/verification" }, { label: "Operations" }]}
         title="Verification queue"

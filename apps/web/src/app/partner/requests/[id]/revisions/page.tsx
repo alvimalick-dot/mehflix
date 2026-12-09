@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
 import { ButtonLink, PageHeader, StateStrip } from "@/components/ui";
 import { QuoteStack } from "@/components/ui/production";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { RevisionHistory } from "@/components/partner";
 import { requestsLoaded } from "@/lib/api/partner";
 import { partner, quoteRevisions, requestById } from "@/lib/mock-partner";
@@ -17,7 +16,6 @@ export default async function RevisionsPage({ params }: { params: Promise<{ id: 
   const latest = quoteRevisions[quoteRevisions.length - 1]!;
   return (
     <>
-      <DataSourceBadge loaded={requestsLoaded(r)} />
       <PageHeader
         crumbs={[
           { label: "Requests", href: "/partner/requests" },

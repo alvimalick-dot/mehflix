@@ -2,7 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Dot } from "@/components/ui";
 import { pkr } from "@/lib/cn";
-import type { Vendor } from "@/lib/mock";
+import type { Vendor } from "@/lib/types/vendor";
 
 const tierLabel = { listed: "Listed", verified: "Verified", trusted: "Trusted" } as const;
 

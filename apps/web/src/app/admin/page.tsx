@@ -1,6 +1,5 @@
 import { Card, PageHeader, StatCard, StateStrip } from "@/components/ui";
 import { BarChart } from "@/components/ui/production";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { getDashboard } from "@/lib/api/admin";
 import { load } from "@/lib/api/load";
 import { adminStats, supplyByCity } from "@/lib/mock-admin";
@@ -32,10 +31,6 @@ export default async function AdminDashboardPage() {
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
-      {loaded.source === "api" && (
-        <DataSourceBadge loaded={{ source: "demo", reason: "Active events, bookings and the chart have no admin endpoint yet" }} />
-      )}
       <PageHeader
         crumbs={[{ label: "Dashboard", href: "/admin" }, { label: "Operations" }]}
         title="Marketplace overview"

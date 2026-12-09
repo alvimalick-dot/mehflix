@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
 import { StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { QuoteBuilder } from "@/components/partner/quote-builder";
 import { requestsLoaded } from "@/lib/api/partner";
 import { quoteRevisions, requestById } from "@/lib/mock-partner";
@@ -16,7 +15,6 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
   const loaded = requestsLoaded(r);
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <QuoteBuilder request={r} revisions={quoteRevisions} />
       <StateStrip empty="No requests information yet" error="Couldn’t load requests" />
     </>

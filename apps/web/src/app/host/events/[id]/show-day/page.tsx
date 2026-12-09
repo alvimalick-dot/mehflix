@@ -11,7 +11,8 @@ import {
   StateLinks,
 } from "@/components/showday";
 import { eventById } from "@/lib/mock";
-import { delayReview, eventDate, showDayOrder, showDayStates, type ShowDayKey } from "@/lib/mock-showday";
+import { delayReview, eventDate, showDayOrder, showDayStates } from "@/lib/mock-showday";
+import type { ShowDayKey } from "@/lib/types/showday";
 
 export const metadata: Metadata = { title: "Show-day" };
 

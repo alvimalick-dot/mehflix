@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ButtonLink, PageHeader, buttonClass } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { confirmCompletion } from "@/app/actions/host";
 import { ActionButton } from "@/components/host-quotes/action-button";
 import { bookingRef, loadBooking } from "@/lib/api/host";
@@ -19,7 +18,6 @@ export default async function ConfirmCompletionPage({ params }: { params: Promis
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <ScreenLabel>Confirm completion</ScreenLabel>
       <PageHeader
         crumbs={[

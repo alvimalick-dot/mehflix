@@ -1,5 +1,4 @@
 import { PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { DataTable, type TableRow } from "@/components/admin/data-table";
 import { moderateReviews } from "@/app/actions/admin";
 import { getReviewsForModeration, shortId } from "@/lib/api/admin";
@@ -39,7 +38,6 @@ export default async function ReviewsPage() {
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Reviews", href: "/admin/reviews" }, { label: "Operations" }]}
         title="Review moderation"

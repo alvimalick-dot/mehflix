@@ -12,7 +12,7 @@ import {
   updateListing,
   type PartnerState,
 } from "@/app/actions/partner";
-import type { PartnerMedia, PartnerPackage } from "@/lib/mock-partner";
+import type { PartnerMedia, PartnerPackage } from "@/lib/types/partner";
 import { BoxInput, BoxSelect, BoxTextarea } from "./index";
 
 /** Media limits: the API accepts these types; storage caps uploads at 50 MB. Photos are kept small. */

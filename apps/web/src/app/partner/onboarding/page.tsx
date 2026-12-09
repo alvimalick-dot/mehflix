@@ -1,5 +1,4 @@
 import { PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { OnboardingForm, type OnboardingDefaults } from "@/components/partner/onboarding-form";
 import type { DocSlotId } from "@/components/partner/documents";
 import { load } from "@/lib/api/load";
@@ -66,7 +65,6 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         className="hidden lg:block"
         crumbs={[{ label: "Verification", href: "/partner/verification" }, { label: "Partner" }]}

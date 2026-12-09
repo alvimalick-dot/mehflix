@@ -6,7 +6,7 @@ import { BoxField, Button, Card, PageHeader } from "@/components/ui";
 import { Field, Input, Select } from "@/components/ui";
 import { addBlackout, removeAvailability } from "@/app/actions/partner";
 import { cn } from "@/lib/cn";
-import type { DayRange } from "@/lib/mock-partner";
+import type { DayRange } from "@/lib/types/partner";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 

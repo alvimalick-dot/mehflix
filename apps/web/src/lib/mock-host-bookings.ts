@@ -5,40 +5,9 @@
  */
 import type { RunStatus, Tier } from "@/components/ui";
 import { quotes as stageQuotes } from "@/lib/mock";
+import type { QuoteTerm, QuoteRevision, HostQuote, QuoteRequest, BookingStage, Booking, Thread, Notice } from "@/lib/types/host";
 
 export const ADVANCE_RATE = 0.3;
-
-export type QuoteTerm = {
-  label: string;
-  /** null = the revision does not state this term. */
-  value: string | null;
-  /** Shown when neither revision states the term. */
-  hint?: string;
-};
-
-export type QuoteRevision = {
-  n: number;
-  price: number;
-  delta?: number;
-  terms: QuoteTerm[];
-  /** Source excerpt, one paragraph per entry. */
-  excerpt: string[];
-};
-
-export type HostQuote = {
-  id: string;
-  vendorSlug: string;
-  vendor: string;
-  tier: Tier;
-  event: string;
-  eventId: string;
-  slot: string;
-  scope: string;
-  validUntil: string;
-  responseTime: string;
-  status: "open" | "accepted" | "declined";
-  revisions: QuoteRevision[];
-};
 
 const sonicTerms = (backup: boolean, setup: boolean): QuoteTerm[] => [
   { label: "Backup microphone", value: backup ? "1 included" : null },
@@ -209,20 +178,6 @@ export const hostQuotes: HostQuote[] = [
 export const quoteById = (id: string) => hostQuotes.find((q) => q.id === id);
 export const latestRevision = (q: HostQuote) => q.revisions[q.revisions.length - 1]!;
 
-/** A request groups the quotes several vendors sent for one vendor slot. */
-export type QuoteRequest = {
-  id: string;
-  event: string;
-  eventId: string;
-  slot: string;
-  category: string;
-  sent: string;
-  invited: string[];
-  quoteIds: string[];
-  status: RunStatus;
-  statusLabel?: string;
-};
-
 export const quoteRequests: QuoteRequest[] = [
   {
     id: "R-311",
@@ -278,29 +233,6 @@ export const requestById = (id: string) => quoteRequests.find((r) => r.id === id
 /* ------------------------------------------------------------------ */
 /* Bookings                                                            */
 /* ------------------------------------------------------------------ */
-
-export type BookingStage = "requested" | "accepted" | "paid" | "completed";
-
-export type Booking = {
-  id: string;
-  quoteId: string;
-  vendor: string;
-  vendorSlug: string;
-  vendorPhone: string;
-  event: string;
-  eventId: string;
-  activity: string;
-  callTime: string;
-  date: string;
-  city: string;
-  total: number;
-  advance: number;
-  stage: BookingStage;
-  /** API status label when it differs from the stage (e.g. "Cancelled"). */
-  statusLabel?: string;
-  /** Cancelled, declined or expired: no further steps. */
-  closed?: boolean;
-};
 
 export const bookings: Booking[] = [
   {
@@ -366,15 +298,6 @@ export const bookingStages: { key: BookingStage; label: string }[] = [
 /* Inbox, notifications, company                                       */
 /* ------------------------------------------------------------------ */
 
-export type Thread = {
-  id: string;
-  from: string;
-  preview: string;
-  when: string;
-  unread?: boolean;
-  messages: { from: "host" | "vendor" | "system"; text: string; when: string }[];
-};
-
 export const threads: Thread[] = [
   {
     id: "sonic-craft-pk",
@@ -406,16 +329,6 @@ export const threads: Thread[] = [
     ],
   },
 ];
-
-export type Notice = {
-  id: string;
-  kind: "quote" | "booking" | "payment" | "team" | "message" | "event";
-  title: string;
-  body: string;
-  when: string;
-  href: string;
-  unread?: boolean;
-};
 
 export const notices: Notice[] = [
   { id: "n1", kind: "quote", title: "New quote revision", body: "Sonic Craft PK sent Revision 4 · PKR 180,000", when: "12 min ago", href: "/host/quotes/Q-2041", unread: true },

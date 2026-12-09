@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { Display, PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { getNotifications } from "@/lib/api/admin";
 import { load } from "@/lib/api/load";
 import { cn } from "@/lib/cn";
@@ -15,7 +14,6 @@ export default async function AdminNotificationsPage() {
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Notifications", href: "/admin/notifications" }, { label: "Operations" }]}
         title="Notifications"

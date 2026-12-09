@@ -4,7 +4,7 @@ import { startTransition, useActionState, useState } from "react";
 import { reviewVendor, type ReviewInput } from "@/app/actions/admin";
 import { Button, Display, TrustBand } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import type { Verification } from "@/lib/mock-admin";
+import type { Verification } from "@/lib/types/admin";
 import { ConfirmDialog } from "./confirm-dialog";
 import { ActionNotice, BoxSelect, BoxStatic, BoxTextarea, dangerButton, outlineButton } from "./fields";
 

@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { load } from "@/lib/api/load";
 import { getVendorBookings } from "@/lib/api/partner";
 import { cn, pkr } from "@/lib/cn";
-import { bookingStatusLabel, partnerBookings, type BookingStatus, type PartnerBooking } from "@/lib/mock-partner";
+import { bookingStatusLabel, partnerBookings } from "@/lib/mock-partner";
+import type { BookingStatus, PartnerBooking } from "@/lib/types/partner";
 
 export const metadata = { title: "Bookings · Partner workspace · MEHFLIX" };
 
@@ -59,7 +59,6 @@ export default async function BookingsPage({
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Bookings" }, { label: "Partner" }]}
         title="Bookings"

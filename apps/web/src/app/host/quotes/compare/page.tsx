@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { PageHeader, StateStrip } from "@/components/ui";
 import { ScreenLabel } from "@/components/host-quotes/bits";
 import { CompareActions, CompareStack } from "@/components/host-quotes/compare-card";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { getQuoteBundle } from "@/lib/api/host";
 import { load } from "@/lib/api/load";
-import { hostQuotes, latestRevision, quoteRequests, type HostQuote, type QuoteRequest } from "@/lib/mock-host-bookings";
+import { hostQuotes, latestRevision, quoteRequests } from "@/lib/mock-host-bookings";
+import type { HostQuote, QuoteRequest } from "@/lib/types/host";
 
 export const metadata: Metadata = { title: "Compare quotes · MEHFLIX" };
 
@@ -24,7 +24,6 @@ export default async function ComparePage({ searchParams }: { searchParams: Prom
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <ScreenLabel>03 / Compare quotes</ScreenLabel>
       <PageHeader
         crumbs={[{ label: "Quotes", href: "/host/quotes" }, { label: "Compare quotes" }]}

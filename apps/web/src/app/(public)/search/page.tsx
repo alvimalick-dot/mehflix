@@ -3,22 +3,14 @@ import Image from "next/image";
 import Link from "next/link";
 import { ButtonLink, Display, EmptyState, PageHeader, StateStrip, TrustBand, buttonClass } from "@/components/ui";
 import { SearchFilters } from "@/components/public/search-filters";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { load } from "@/lib/api/load";
 import { liveFilterOptions, liveSearch } from "@/lib/api/search";
 import { VendorCard, VendorRowCard } from "@/components/public/vendor-card";
 import { cn, pkr } from "@/lib/cn";
-import { categories, type Vendor } from "@/lib/mock";
-import {
-  PAGE_SIZE,
-  activeFilterCount,
-  defaultQuery,
-  parseQuery,
-  runSearch,
-  searchHref,
-  sorts,
-  type SearchQuery,
-} from "@/lib/mock-public";
+import { categories } from "@/lib/mock";
+import type { Vendor } from "@/lib/types/vendor";
+import { runSearch } from "@/lib/mock-public";
+import { PAGE_SIZE, activeFilterCount, defaultQuery, parseQuery, searchHref, sorts, type SearchQuery } from "@/lib/search-query";
 
 export const metadata: Metadata = { title: "Search vendors · MEHFLIX" };
 
@@ -54,7 +46,6 @@ export default async function SearchPage({
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[
           { label: "Browse", href: "/" },

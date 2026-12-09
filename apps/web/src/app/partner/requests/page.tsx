@@ -1,5 +1,4 @@
 import { PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { RequestInbox } from "@/components/partner";
 import { requestsLoaded } from "@/lib/api/partner";
 import { partnerRequests } from "@/lib/mock-partner";
@@ -13,7 +12,6 @@ export default function RequestsPage() {
   const awaiting = partnerRequests.filter((r) => r.status === "new").length + 1;
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Requests" }, { label: "Partner" }]}
         title="Requests"

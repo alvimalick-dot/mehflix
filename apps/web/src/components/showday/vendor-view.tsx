@@ -1,5 +1,5 @@
 import { ActionBar, ActionLink, AckBanner, CallSheetCard, ShowHeader } from "@/components/showday";
-import type { CallSheet, CallSheetRevision } from "@/lib/mock-showday";
+import type { CallSheet, CallSheetRevision } from "@/lib/types/showday";
 
 /**
  * The recipient's view of a call sheet: acknowledgement requested → acknowledged.

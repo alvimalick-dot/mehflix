@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { ButtonLink, PageHeader } from "@/components/ui";
 import { BookingTicket } from "@/components/ui/production";
 import { ScreenLabel, StickyActions } from "@/components/host-quotes/bits";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { bookingRef, loadBooking } from "@/lib/api/host";
 
 export const metadata: Metadata = { title: "Booking confirmed · MEHFLIX" };
@@ -17,7 +16,6 @@ export default async function BookingConfirmedPage({ params }: { params: Promise
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <ScreenLabel>05 / Payment success · stamp enters in 400 ms</ScreenLabel>
       <PageHeader
         crumbs={[{ label: "Bookings", href: "/host/bookings" }, { label: "Confirmed" }]}

@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { ButtonLink, Display, PageHeader } from "@/components/ui";
 import { ScreenLabel, StickyActions } from "@/components/host-quotes/bits";
 import { pkr } from "@/lib/cn";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { bookingRef, loadBooking } from "@/lib/api/host";
 import { isUuid } from "@/lib/api/host-format";
 import { bookingById } from "@/lib/mock-host-bookings";
@@ -19,7 +18,6 @@ export default async function PaymentFailedPage({ searchParams }: { searchParams
 
   return (
     <>
-      {loaded && <DataSourceBadge loaded={loaded} />}
       <ScreenLabel>06 / Payment failure</ScreenLabel>
       <PageHeader
         crumbs={[{ label: "Bookings", href: "/host/bookings" }, { label: "Payment" }]}

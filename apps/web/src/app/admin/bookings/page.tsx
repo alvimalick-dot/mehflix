@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { DataTable, type TableRow } from "@/components/admin/data-table";
 import { assignDisputesToMe, requestDisputeEvidence } from "@/app/actions/admin";
 import { getDisputes, shortId } from "@/lib/api/admin";
@@ -48,7 +47,6 @@ export default async function BookingsPage() {
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Bookings & disputes", href: "/admin/bookings" }, { label: "Operations" }]}
         title="Bookings and disputes"

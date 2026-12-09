@@ -5,22 +5,9 @@
  */
 import type { RunLine } from "@/components/ui/production";
 import type { Tier } from "@/components/ui";
-
-export type Vendor = {
-  slug: string;
-  name: string;
-  city: string;
-  category: string;
-  categorySlug: string;
-  tier: Tier;
-  rating: number;
-  reviews: number;
-  from: number;
-  image: string;
-  capacity?: string;
-  responseTime?: string;
-  blurb: string;
-};
+import { categoryCopy } from "@/lib/content/categories";
+import type { Vendor } from "@/lib/types/vendor";
+import type { HostEvent, Quote } from "@/lib/types/host";
 
 export const vendors: Vendor[] = [
   {
@@ -110,32 +97,10 @@ export const vendors: Vendor[] = [
 
 export const vendorBySlug = (slug: string) => vendors.find((v) => v.slug === slug);
 
-export const categories = [
-  {
-    slug: "venues",
-    name: "Venues",
-    intro: "Halls, lawns and rooftops for launches, concerts and dinners.",
-    hero: "/images/grand-atrium.jpg",
-  },
-  {
-    slug: "sound-and-lights",
-    name: "Sound & lights",
-    intro: "Book sound engineers, lighting crews and full production teams.",
-    hero: "/images/sound-crew-wide.jpg",
-  },
-  {
-    slug: "stage-and-decor",
-    name: "Stage & decor",
-    intro: "Truss, staging, LED walls, florals and set builds.",
-    hero: "/images/concert-stage.jpg",
-  },
-  {
-    slug: "catering",
-    name: "Catering",
-    intro: "Menus, service staff and live stations for any headcount.",
-    hero: "/images/grand-atrium.jpg",
-  },
-];
+export const categories = ["venues", "sound-and-lights", "stage-and-decor", "catering"].map((slug) => {
+  const c = categoryCopy(slug);
+  return { slug, name: c.name, intro: c.intro, hero: c.hero };
+});
 
 export const eventTypes = ["Corporate and brand", "Concerts", "University events", "Birthdays", "Weddings"];
 
@@ -148,18 +113,6 @@ export const productLaunch: { title: string; meta: string; lines: RunLine[] } = 
     { time: "13:00", activity: "Doors open", slot: "Catering", status: "waiting" },
     { time: "18:00", activity: "Show", slot: "Artists", status: "add" },
   ],
-};
-
-export type HostEvent = {
-  id: string;
-  name: string;
-  city: string;
-  dates: string;
-  guests: number;
-  stage: string;
-  budget: number;
-  type: string;
-  lines: RunLine[];
 };
 
 export const hostEvents: HostEvent[] = [
@@ -199,19 +152,6 @@ export const hostEvents: HostEvent[] = [
 ];
 
 export const eventById = (id: string) => hostEvents.find((e) => e.id === id);
-
-export type Quote = {
-  id: string;
-  vendorSlug: string;
-  vendor: string;
-  tier: Tier;
-  slot: string;
-  scope: string;
-  validUntil: string;
-  responseTime: string;
-  revisions: { n: number; price: number; delta?: number }[];
-  includes: string[];
-};
 
 export const quotes: Quote[] = [
   {

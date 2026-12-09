@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
 import { PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { VerificationReview } from "@/components/admin/verification-review";
 import { getVerification } from "@/lib/api/admin";
 import { load } from "@/lib/api/load";
@@ -24,7 +23,6 @@ export default async function VerificationReviewPage({ params }: { params: Promi
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Verification", href: "/admin/verification" }, { label: "Operations" }]}
         title={`Review ${v.vendor}`}

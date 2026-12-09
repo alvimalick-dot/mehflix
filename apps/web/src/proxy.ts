@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { AUTH_MODE, SESSION_COOKIE, USER_COOKIE, type SessionUser } from "@/lib/api/session-constants";
+import { SESSION_COOKIE, USER_COOKIE, type SessionUser } from "@/lib/api/session-constants";
 
 /**
  * Coarse route guard. The API is the real authority (it re-checks every token and role);
@@ -12,8 +12,6 @@ const AREA_ROLES: Record<string, SessionUser["roles"]> = {
 };
 
 export function proxy(request: NextRequest) {
-  if (AUTH_MODE !== "required") return NextResponse.next();
-
   const { pathname, search } = request.nextUrl;
   const area = Object.keys(AREA_ROLES).find((a) => pathname === a || pathname.startsWith(`${a}/`));
   if (!area) return NextResponse.next();

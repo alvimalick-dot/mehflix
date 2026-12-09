@@ -3,7 +3,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LineDetail } from "@/components/host/line-detail";
 import { Breadcrumb, StateStrip, StatusPill } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { loadHostEvent } from "@/lib/api/host";
 import { cn } from "@/lib/cn";
 
@@ -32,7 +31,6 @@ export default async function LinePage({ params }: { params: Params }) {
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <Breadcrumb
         items={[
           { label: "My events", href: "/host/events" },

@@ -1,5 +1,4 @@
 import { PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { CatalogList, CustomFieldForm, liveFieldTypes } from "@/components/admin/catalog-manager";
 import { getCatalog, type Catalog } from "@/lib/api/admin";
 import { load } from "@/lib/api/load";
@@ -29,7 +28,6 @@ export default async function CatalogPage() {
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Catalog", href: "/admin/catalog" }, { label: "Operations" }]}
         title="Marketplace catalog"

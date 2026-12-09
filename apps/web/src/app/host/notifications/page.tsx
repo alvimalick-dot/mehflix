@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader, StateStrip, Tabs, buttonClass } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { markAllNotificationsRead, markNotificationRead } from "@/app/actions/host";
 import { ActionButton } from "@/components/host-quotes/action-button";
 import { getNotifications } from "@/lib/api/host";
 import { load } from "@/lib/api/load";
 import { cn } from "@/lib/cn";
-import { notices as demoNotices, type Notice } from "@/lib/mock-host-bookings";
+import { notices as demoNotices } from "@/lib/mock-host-bookings";
+import type { Notice } from "@/lib/types/host";
 
 export const metadata: Metadata = { title: "Notifications · MEHFLIX" };
 
@@ -42,7 +42,6 @@ export default async function NotificationsPage({ searchParams }: { searchParams
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Overview", href: "/host" }, { label: "Notifications" }]}
         title="Notifications"

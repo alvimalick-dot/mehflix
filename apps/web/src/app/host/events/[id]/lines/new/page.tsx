@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AddLineForm } from "@/components/host/add-line-form";
 import { PageHeader } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { addLine } from "@/app/actions/host";
 import { loadHostEvent } from "@/lib/api/host";
 
@@ -15,7 +14,6 @@ export default async function AddLinePage({ params }: { params: Promise<{ id: st
   const { event, live, days } = loaded.data;
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[
           { label: "My events", href: "/host/events" },

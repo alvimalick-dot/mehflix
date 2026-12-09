@@ -1,15 +1,8 @@
 import Link from "next/link";
 import { buttonClass, Display } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import {
-  callSheetRows,
-  cueStatusLabel,
-  type CallSheet,
-  type CallSheetRevision,
-  type Cue,
-  type CueStatus,
-  type NowNext,
-} from "@/lib/mock-showday";
+import { callSheetRows } from "@/lib/mock-showday";
+import { cueStatusLabel, type CallSheet, type CallSheetRevision, type Cue, type CueStatus, type NowNext } from "@/lib/types/showday";
 
 /* ------------------------------------------------------------------ */
 /* Page header for show-day screens: back link, large title, subtitle  */

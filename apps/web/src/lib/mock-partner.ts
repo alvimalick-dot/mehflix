@@ -5,6 +5,7 @@
  * Amounts are whole rupees (the API uses paisa — divide by 100).
  */
 import type { Revision } from "@/components/ui/production";
+import type { VerificationStatus, RequestStatus, PartnerRequest, QuoteLine, BookingStatus, PartnerBooking, DayRange, PartnerPackage, PartnerMedia } from "@/lib/types/partner";
 
 export const partner = {
   name: "Sonic Craft PK",
@@ -62,8 +63,6 @@ export const earnings = {
 /* ------------------------------------------------------------------ */
 /* Verification                                                        */
 /* ------------------------------------------------------------------ */
-
-export type VerificationStatus = "draft" | "review" | "rejected" | "more-info" | "submitted" | "approved";
 
 export const verificationStates: Record<
   VerificationStatus,
@@ -135,25 +134,6 @@ export const verificationDocs = [
 /* Requests and quotes                                                 */
 /* ------------------------------------------------------------------ */
 
-export type RequestStatus = "new" | "sent";
-
-export type PartnerRequest = {
-  id: string;
-  event: string;
-  client: string;
-  company: string;
-  city: string;
-  venue: string;
-  date: string;
-  shortDate: string;
-  guests: number;
-  status: RequestStatus;
-  budget: string;
-  lines: { activity: string; time: string; need: string }[];
-  attachment?: string;
-  quoteId: string;
-};
-
 export const partnerRequests: PartnerRequest[] = [
   {
     id: "brand-futures-2027",
@@ -213,8 +193,6 @@ export const requestById = (id: string) => partnerRequests.find((r) => r.id === 
 
 export const requestStatusLabel: Record<RequestStatus, string> = { new: "New", sent: "Quote sent" };
 
-export type QuoteLine = { id: string; label: string; amount: number };
-
 export const draftQuote = {
   lines: [
     { id: "l1", label: "PA and microphones", amount: 85000 },
@@ -237,24 +215,6 @@ export const quoteRevisions: Revision[] = [
 /* ------------------------------------------------------------------ */
 /* Bookings                                                            */
 /* ------------------------------------------------------------------ */
-
-export type BookingStatus = "requested" | "accepted" | "paid" | "completed" | "cancelled" | "rejected" | "expired";
-
-export type PartnerBooking = {
-  id: string;
-  event: string;
-  date: string;
-  isoDate: string;
-  city: string;
-  venue: string;
-  total: number;
-  advance: number;
-  status: BookingStatus;
-  /** Client contact. The API doesn't share it yet, so live bookings leave these empty. */
-  client?: string;
-  company?: string;
-  mobile?: string;
-};
 
 export const partnerBookings: PartnerBooking[] = [
   {
@@ -328,9 +288,6 @@ export const calendarMonth = {
   blockedNote: "25 February · Maintenance",
 };
 
-/** Date ranges (inclusive, Asia/Karachi calendar days) shown on the availability grid. */
-export type DayRange = { id: string; from: string; to: string; label: string };
-
 export const demoCalendar = {
   /** Month the grid opens on (0-based month). */
   start: { year: 2027, month: 1 },
@@ -341,18 +298,6 @@ export const demoCalendar = {
 /* ------------------------------------------------------------------ */
 /* Listing                                                             */
 /* ------------------------------------------------------------------ */
-
-export type PartnerPackage = {
-  id: string;
-  name: string;
-  description: string;
-  pricingMode: "fixed" | "quote";
-  /** Whole rupees; 0 when priced on request. */
-  price: number;
-  maxGuests?: number;
-};
-
-export type PartnerMedia = { id: string; url: string; kind: "gallery" | "cover" | "video"; caption?: string };
 
 export const demoPackages: PartnerPackage[] = [
   { id: "pkg-full", name: "Full production", description: "PA, lighting, operators and teardown", pricingMode: "fixed", price: 180000 },

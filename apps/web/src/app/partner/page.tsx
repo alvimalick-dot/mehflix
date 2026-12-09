@@ -2,7 +2,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BoxField, ButtonLink, Card, PageHeader, StatCard, StateStrip } from "@/components/ui";
 import { BarChart } from "@/components/ui/production";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { Chip } from "@/components/partner";
 import { load } from "@/lib/api/load";
 import { demoDashboard, getDashboard } from "@/lib/api/partner";
@@ -18,7 +17,6 @@ export default async function PartnerDashboard() {
   const d = loaded.data;
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <Chip className="mb-4 sm:hidden">Partner workspace</Chip>
       <PageHeader
         crumbs={[{ label: "Dashboard" }, { label: "Partner" }]}

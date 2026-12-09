@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader, StateStrip, StatusPill, Tabs, type RunStatus } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { bookingRef, demoBooking, getHostBookings } from "@/lib/api/host";
 import { load } from "@/lib/api/load";
 import { pkr } from "@/lib/cn";
-import { bookings as demoBookings, type BookingStage } from "@/lib/mock-host-bookings";
+import { bookings as demoBookings } from "@/lib/mock-host-bookings";
+import type { BookingStage } from "@/lib/types/host";
 
 export const metadata: Metadata = { title: "Bookings · MEHFLIX" };
 
@@ -25,7 +25,6 @@ export default async function BookingsPage() {
   const past = bookings.filter((b) => b.stage === "completed" || b.closed);
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Overview", href: "/host" }, { label: "Bookings" }]}
         title="Bookings"

@@ -3,10 +3,10 @@ import { notFound } from "next/navigation";
 import { ButtonLink, Display } from "@/components/ui";
 import { BackLink, ScreenLabel, StickyActions } from "@/components/host-quotes/bits";
 import { revisionTone } from "@/components/host-quotes/compare-card";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { getHostQuote, loadDetail } from "@/lib/api/host";
 import { cn, pkr } from "@/lib/cn";
-import { quoteById, type HostQuote } from "@/lib/mock-host-bookings";
+import { quoteById } from "@/lib/mock-host-bookings";
+import type { HostQuote } from "@/lib/types/host";
 
 export const metadata: Metadata = { title: "Source quotes · MEHFLIX" };
 
@@ -19,7 +19,6 @@ export default async function SourceQuotesPage({ params }: { params: Promise<{ i
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <ScreenLabel>02 / Source quote excerpts</ScreenLabel>
       <BackLink href={`/host/quotes/${quote.id}`}>Revision changes</BackLink>
       <Display className="text-[2.5rem] md:text-[4rem]">Source quotes</Display>

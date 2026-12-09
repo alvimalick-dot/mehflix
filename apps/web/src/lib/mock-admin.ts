@@ -4,6 +4,7 @@
  * Identity document numbers are never stored here unmasked.
  */
 import type { Tier } from "@/components/ui";
+import type { VerificationStatus, VerificationDoc, Verification, Account, Dispute, FlaggedReview } from "@/lib/types/admin";
 
 export const adminStats = [
   { label: "Active vendors", value: 482, inverted: true },
@@ -22,36 +23,6 @@ export const supplyByCity = [
 /* ------------------------------------------------------------------ */
 /* Verification                                                        */
 /* ------------------------------------------------------------------ */
-
-export type VerificationStatus = "Needs review" | "Under review" | "Escalated" | "Needs info" | "Rejected" | "Approved" | "Draft";
-
-export type VerificationDoc = {
-  /** API document id (live data only): opened through a short-lived signed URL. */
-  docId?: string;
-  kind: string;
-  title: string;
-  lines: string[];
-};
-
-export type Verification = {
-  id: string;
-  vendor: string;
-  city: string;
-  category: string;
-  slaLeft: string;
-  overdue?: boolean;
-  /** Minutes left on the 48-hour target; negative when overdue. Used for sorting. */
-  slaMinutes: number;
-  flag?: string;
-  status: VerificationStatus;
-  submittedBy: string;
-  currentTier: Tier;
-  matchedListing?: string;
-  docs: VerificationDoc[];
-  /** Live data only: the API vendor id and raw verification status (drives which actions are allowed). */
-  vendorId?: string;
-  stage?: "draft" | "submitted" | "under_review" | "approved" | "rejected" | "needs_more_info";
-};
 
 export const verifications: Verification[] = [
   {
@@ -159,16 +130,6 @@ export const cannedReasons = [
 /* People & companies                                                  */
 /* ------------------------------------------------------------------ */
 
-export type Account = {
-  id: string;
-  name: string;
-  type: "Vendor" | "Customer" | "Company" | "Admin";
-  city: string;
-  tier?: Tier;
-  status: "Active" | "Suspended" | "Deleted";
-  email?: string;
-};
-
 export const accounts: Account[] = [
   { id: "a1", name: "Sonic Craft PK", type: "Vendor", city: "Lahore", tier: "verified", status: "Active" },
   { id: "a2", name: "Hira Ahmed", type: "Customer", city: "Islamabad", status: "Active" },
@@ -179,22 +140,6 @@ export const accounts: Account[] = [
 /* ------------------------------------------------------------------ */
 /* Disputes                                                            */
 /* ------------------------------------------------------------------ */
-
-export type Dispute = {
-  id: string;
-  event: string;
-  vendor: string;
-  city: string;
-  /** Protected advance in whole rupees; null when the API doesn't expose it. */
-  advance: number | null;
-  status: "Needs review" | "Awaiting evidence" | "Under review" | "Resolved" | "Rejected";
-  customerIssue: string;
-  vendorReply: string;
-  evidence: string;
-  /** Live data only. */
-  bookingId?: string;
-  resolution?: string | null;
-};
 
 export const disputes: Dispute[] = [
   {
@@ -252,15 +197,6 @@ export const refundRules: [string, string][] = [
 /* ------------------------------------------------------------------ */
 /* Reviews                                                             */
 /* ------------------------------------------------------------------ */
-
-export type FlaggedReview = {
-  id: string;
-  vendor: string;
-  rating: number;
-  reason: string;
-  severe?: boolean;
-  status: "Pending" | "In review" | "Published" | "Rejected";
-};
 
 export const flaggedReviews: FlaggedReview[] = [
   { id: "R-671", vendor: "Sonic Craft PK", rating: 4, reason: "Contains phone number", status: "Pending" },

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { buttonClass, Display, TrustBand } from "@/components/ui";
 import { cn, pkr, pkrDelta } from "@/lib/cn";
-import { latestRevision, type HostQuote } from "@/lib/mock-host-bookings";
+import { latestRevision } from "@/lib/mock-host-bookings";
+import type { HostQuote } from "@/lib/types/host";
 import { acceptQuote } from "@/app/actions/host";
 import { ActionButton } from "./action-button";
 import { DeclineButton } from "./decline-button";

@@ -4,10 +4,10 @@ import { notFound } from "next/navigation";
 import { ButtonLink, buttonClass, Display, PageHeader, StateStrip } from "@/components/ui";
 import { BookingTicket } from "@/components/ui/production";
 import { ScreenLabel, StickyActions } from "@/components/host-quotes/bits";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { bookingRef, loadBooking } from "@/lib/api/host";
 import { cn, pkr } from "@/lib/cn";
-import { bookingStages, type Booking } from "@/lib/mock-host-bookings";
+import { bookingStages } from "@/lib/mock-host-bookings";
+import type { Booking } from "@/lib/types/host";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
@@ -50,7 +50,6 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <ScreenLabel>01 / Booking detail</ScreenLabel>
       <PageHeader
         crumbs={[{ label: "Bookings", href: "/host/bookings" }, { label: `#${ref}` }]}

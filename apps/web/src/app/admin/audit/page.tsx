@@ -1,5 +1,4 @@
 import { PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { DataTable, type TableRow } from "@/components/admin/data-table";
 import { getAuditLog } from "@/lib/api/admin";
 import { load } from "@/lib/api/load";
@@ -29,7 +28,6 @@ export default async function AuditLogPage({ searchParams }: { searchParams: Pro
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Audit log", href: "/admin/audit" }, { label: "Operations" }]}
         title="Audit log"

@@ -4,7 +4,7 @@
  * so the screens don't change when the API does. Every read here needs a reviewer or super_admin session.
  */
 import type { Tier } from "@/components/ui";
-import type { Account, Dispute, FlaggedReview, Verification, VerificationDoc, VerificationStatus } from "@/lib/mock-admin";
+import type { Account, Dispute, FlaggedReview, Verification, VerificationDoc, VerificationStatus } from "@/lib/types/admin";
 import { api, ApiError } from "./client";
 import { listOf, pick, rupees } from "./load";
 

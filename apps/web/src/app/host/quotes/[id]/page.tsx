@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ButtonLink, Display, buttonClass } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { acceptQuote } from "@/app/actions/host";
 import { ActionButton } from "@/components/host-quotes/action-button";
 import { getHostQuote, loadDetail } from "@/lib/api/host";
@@ -9,7 +8,8 @@ import { QuoteStack } from "@/components/ui/production";
 import { BackLink, ScreenLabel, StickyActions } from "@/components/host-quotes/bits";
 import { CompareStack, revisionTone } from "@/components/host-quotes/compare-card";
 import { cn, pkr, pkrDelta } from "@/lib/cn";
-import { ADVANCE_RATE, countWord, quoteById, type HostQuote, type QuoteRevision } from "@/lib/mock-host-bookings";
+import { ADVANCE_RATE, countWord, quoteById } from "@/lib/mock-host-bookings";
+import type { HostQuote, QuoteRevision } from "@/lib/types/host";
 
 const loadQuote = (id: string) => loadDetail<HostQuote | null>(id, getHostQuote, () => quoteById(id));
 
@@ -85,7 +85,6 @@ export default async function QuoteChangesPage({ params }: { params: Promise<{ i
 
   const header = (
     <>
-      <DataSourceBadge loaded={loaded} />
       <ScreenLabel>01 / Quote revision changes</ScreenLabel>
       <BackLink href="/host/quotes/compare">Compare quotes</BackLink>
       <Display className="text-[2.5rem] md:text-[4rem]">{earlier ? "What changed" : "Original quote"}</Display>

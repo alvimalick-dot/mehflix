@@ -6,7 +6,8 @@ import { useId, useState } from "react";
 import { buttonClass } from "@/components/ui";
 import { cn } from "@/lib/cn";
 import { categories } from "@/lib/mock";
-import { budgets, capacities, cities, ratings, subtypes, type SearchQuery } from "@/lib/mock-public";
+import { cities, subtypes } from "@/lib/mock-public";
+import { budgets, capacities, ratings, type SearchQuery } from "@/lib/search-query";
 
 const boxSelect =
   "mt-0.5 w-full appearance-none bg-transparent pr-6 text-[15px] text-ink tnum outline-none cursor-pointer";

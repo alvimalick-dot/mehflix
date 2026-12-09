@@ -2,7 +2,8 @@ import Link from "next/link";
 import { BoxField, ButtonLink, Card, Display, TrustBand, type Tier } from "@/components/ui";
 import type { Revision } from "@/components/ui/production";
 import { cn, pkr, pkrDelta } from "@/lib/cn";
-import { partnerRequests, requestStatusLabel, tierNotes, type PartnerRequest } from "@/lib/mock-partner";
+import { partnerRequests, requestStatusLabel, tierNotes } from "@/lib/mock-partner";
+import type { PartnerRequest } from "@/lib/types/partner";
 
 /** Small rev-blue chip used above titles on mobile ("Step 1 of 3", "Action required"). */
 export function Chip({ children, className }: { children: React.ReactNode; className?: string }) {

@@ -10,10 +10,6 @@ export type SessionUser = {
   roles: ("customer" | "vendor" | "reviewer" | "super_admin")[];
 };
 
-/** "required": workspaces need a session. "optional": signed-out visitors see demo data (local development). */
-export const AUTH_MODE: "required" | "optional" =
-  process.env.MEHFLIX_AUTH_MODE === "optional" ? "optional" : "required";
-
 /** Where a user lands after signing in, by their strongest role. */
 export function homeFor(roles: SessionUser["roles"]): string {
   if (roles.includes("super_admin") || roles.includes("reviewer")) return "/admin";

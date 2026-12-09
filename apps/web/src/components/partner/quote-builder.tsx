@@ -6,7 +6,8 @@ import { sendQuote } from "@/app/actions/partner";
 import { Button, ButtonLink, Card, Display, PageHeader } from "@/components/ui";
 import type { Revision } from "@/components/ui/production";
 import { pkr } from "@/lib/cn";
-import { draftQuote, partner, type PartnerRequest, type QuoteLine } from "@/lib/mock-partner";
+import { draftQuote, partner } from "@/lib/mock-partner";
+import type { PartnerRequest, QuoteLine } from "@/lib/types/partner";
 import { BoxInput, RevisionHistory } from "./index";
 
 const toNumber = (v: string) => Number(v.replace(/[^\d]/g, "")) || 0;

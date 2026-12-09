@@ -8,7 +8,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { api, ApiError, describeApiError } from "@/lib/api/client";
 import { pick } from "@/lib/api/load";
-import type { DayRange } from "@/lib/mock-partner";
+import type { DayRange } from "@/lib/types/partner";
 
 export type PartnerState = { error?: string; info?: string };
 

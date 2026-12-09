@@ -2,37 +2,11 @@
  * Show-day, vendor call sheet and printable call sheet demo data.
  * Mirrors the Figma "Show-day", "Vendor call sheets" and "Printable call sheets" boards.
  */
+import type { CueStatus, Cue, NowNext, ShowDayState, ShowDayKey, CallSheetRevision, CallSheet } from "@/lib/types/showday";
 
 /* ------------------------------------------------------------------ */
 /* Show-day                                                            */
 /* ------------------------------------------------------------------ */
-
-export type CueStatus = "in-progress" | "on-site" | "next" | "at-risk" | "delayed" | "complete";
-
-export type Cue = {
-  time: string;
-  activity: string;
-  lead: string;
-  status: CueStatus;
-  /** Brief status highlight after a run-sheet change. */
-  changed?: boolean;
-};
-
-export type NowNext = { label: string; time: string; title: string; note: string };
-
-export type ShowDayState = {
-  key: ShowDayKey;
-  /** Short label for the state switcher. */
-  name: string;
-  now: NowNext;
-  next: NowNext;
-  cues: Cue[];
-  risk: { title: string; body: string; owner: string };
-  footer: string;
-  actions: { label: string; href: string; variant: "primary" | "secondary"; check?: boolean }[];
-};
-
-export type ShowDayKey = "live" | "crew-on-site" | "review-delay" | "updated" | "acknowledged" | "complete";
 
 export const showDayOrder: ShowDayKey[] = ["live", "crew-on-site", "review-delay", "updated", "acknowledged", "complete"];
 
@@ -128,43 +102,9 @@ export const delayReview = {
   note: "This updates the run sheet only. Review and share a separate vendor update afterwards.",
 };
 
-export const cueStatusLabel: Record<CueStatus, string> = {
-  "in-progress": "In progress",
-  "on-site": "On site",
-  next: "Next",
-  "at-risk": "At risk",
-  delayed: "Delayed",
-  complete: "Complete",
-};
-
 /* ------------------------------------------------------------------ */
 /* Vendor call sheets                                                  */
 /* ------------------------------------------------------------------ */
-
-export type CallSheetRevision = {
-  n: number;
-  callTime: string;
-  updated: string;
-  /** Subtitle under the page title on the host's call sheet. */
-  change?: string;
-  whatsapp: string[];
-  acknowledgedAt?: string;
-};
-
-export type CallSheet = {
-  id: string;
-  eventId: string;
-  event: string;
-  bookingId: string;
-  vendor: string;
-  vendorSlug: string;
-  slot: string;
-  cue: string;
-  venue: string;
-  contact: string;
-  requirements: string;
-  revisions: CallSheetRevision[];
-};
 
 export const callSheets: CallSheet[] = [
   {

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { ButtonLink, EmptyState, PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { getRequestContext, type RequestContext } from "@/lib/api/host";
 import { load } from "@/lib/api/load";
 import { ScreenLabel } from "@/components/host-quotes/bits";
@@ -55,7 +54,6 @@ export default async function RequestQuotePage({ searchParams }: { searchParams:
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <ScreenLabel>01 / Request a quote</ScreenLabel>
       <PageHeader
         crumbs={[{ label: "Quotes", href: "/host/quotes" }, { label: "Request a quote" }]}

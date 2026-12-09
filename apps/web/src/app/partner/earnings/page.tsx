@@ -1,6 +1,5 @@
 import { Card, PageHeader, StatCard, StateStrip } from "@/components/ui";
 import { BarChart } from "@/components/ui/production";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { load } from "@/lib/api/load";
 import { demoEarningsView, getEarnings } from "@/lib/api/partner";
 import { pkr } from "@/lib/cn";
@@ -12,7 +11,6 @@ export default async function EarningsPage() {
   const earnings = loaded.data;
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Earnings" }, { label: "Partner" }]}
         title="Earnings overview"

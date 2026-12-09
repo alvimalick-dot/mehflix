@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
 import { BoxField, Card, PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { Chip } from "@/components/partner";
 import { BookingProgress } from "@/components/partner/booking-actions";
 import { isApiId, loadBooking } from "@/lib/api/partner";
@@ -21,7 +20,6 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
   const live = loaded.source === "api";
   return (
     <>
-    <DataSourceBadge loaded={loaded} />
     <div className="relative">
       <Chip className="mb-4 sm:hidden">{bookingStatusLabel[b.status]}</Chip>
       <PageHeader

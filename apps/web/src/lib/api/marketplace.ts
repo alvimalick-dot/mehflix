@@ -3,7 +3,7 @@
  * Adapters turn API JSON into the UI's existing `Vendor` shape, so pages don't change when the API does.
  */
 import type { Tier } from "@/components/ui";
-import type { Vendor } from "@/lib/mock";
+import type { Vendor } from "@/lib/types/vendor";
 import { api, ApiError } from "./client";
 import { listOf, pick, rupees } from "./load";
 

@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { PageHeader, StateStrip } from "@/components/ui";
 import { ScreenLabel } from "@/components/host-quotes/bits";
 import { ReviewForm } from "@/components/host-quotes/review-form";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { submitReview } from "@/app/actions/host";
 import { bookingRef, loadBooking } from "@/lib/api/host";
 
@@ -18,7 +17,6 @@ export default async function ReviewBookingPage({ params }: { params: Promise<{ 
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <ScreenLabel>02 / Completion and review</ScreenLabel>
       <PageHeader
         crumbs={[

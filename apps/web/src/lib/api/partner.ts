@@ -7,26 +7,8 @@
  */
 import type { Tier } from "@/components/ui";
 import { pkr } from "@/lib/cn";
-import {
-  bookingById,
-  demoCalendar,
-  demoMedia,
-  demoPackages,
-  earnings as demoEarnings,
-  earningsMonths,
-  partner,
-  partnerMonths,
-  partnerNotifications,
-  partnerStats,
-  plans as demoPlans,
-  verificationDocs,
-  type BookingStatus,
-  type DayRange,
-  type PartnerBooking,
-  type PartnerMedia,
-  type PartnerPackage,
-  type VerificationStatus,
-} from "@/lib/mock-partner";
+import { bookingById, demoCalendar, demoMedia, demoPackages, earnings as demoEarnings, earningsMonths, partner, partnerMonths, partnerNotifications, partnerStats, plans as demoPlans, verificationDocs } from "@/lib/mock-partner";
+import type { BookingStatus, DayRange, PartnerBooking, PartnerMedia, PartnerPackage, VerificationStatus } from "@/lib/types/partner";
 import { api, ApiError } from "./client";
 import { listOf, load, pick, rupees, type Loaded } from "./load";
 import { getCities } from "./marketplace";

@@ -4,7 +4,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ButtonLink, Display, EmptyState, PageHeader, StateStrip } from "@/components/ui";
 import { VendorCard } from "@/components/public/vendor-card";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { load } from "@/lib/api/load";
 import { getCategories, searchVendors } from "@/lib/api/marketplace";
 import { categories } from "@/lib/mock";
@@ -56,7 +55,6 @@ export default async function CategoryPage({ params }: { params: Promise<{ categ
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Browse", href: "/" }, { label: category.name }]}
         title={category.name}

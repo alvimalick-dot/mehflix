@@ -1,6 +1,6 @@
 /** /search backed by the API, returning the same shape as the demo `runSearch`. */
-import type { Vendor } from "@/lib/mock";
-import { budgets, type SearchQuery } from "@/lib/mock-public";
+import type { Vendor } from "@/lib/types/vendor";
+import { budgets, type SearchQuery } from "@/lib/search-query";
 import { getCategories, getCities, searchVendors } from "./marketplace";
 
 export const LIVE_PAGE_SIZE = 10;

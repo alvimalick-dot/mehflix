@@ -3,7 +3,6 @@ import Link from "next/link";
 import { Display, PageHeader, StateStrip } from "@/components/ui";
 import { BackLink } from "@/components/host-quotes/bits";
 import { Composer } from "@/components/host-quotes/composer";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { sendMessage } from "@/app/actions/host";
 import { getInbox, type Inbox } from "@/lib/api/host";
 import { load } from "@/lib/api/load";
@@ -26,7 +25,6 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   if (!active) {
     return (
       <>
-        <DataSourceBadge loaded={loaded} />
         <PageHeader crumbs={[{ label: "Overview", href: "/host" }, { label: "Inbox" }]} title="Inbox" subtitle="Messages and booking updates" />
         <p className="border-[1.5px] border-ink bg-white p-5">No messages yet. Conversations with vendors show up here.</p>
       </>
@@ -35,7 +33,6 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <div className={cn(selected && "max-lg:hidden")}>
         <PageHeader crumbs={[{ label: "Overview", href: "/host" }, { label: "Inbox" }]} title="Inbox" subtitle="Messages and booking updates" />
       </div>

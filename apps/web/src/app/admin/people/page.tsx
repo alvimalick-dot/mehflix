@@ -1,5 +1,4 @@
 import { PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { DataTable, type TableRow } from "@/components/admin/data-table";
 import { outlineButton } from "@/components/admin/fields";
 import { getUsers } from "@/lib/api/admin";
@@ -54,7 +53,6 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "People & companies", href: "/admin/people" }, { label: "Operations" }]}
         title="People and companies"

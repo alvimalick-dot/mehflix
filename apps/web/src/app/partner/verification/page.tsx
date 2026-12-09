@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BoxField, Card, PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { Chip, InkPanel, TrustTiers } from "@/components/partner";
 import { load } from "@/lib/api/load";
 import { demoProfile, getMyVendor } from "@/lib/api/partner";
 import { cn } from "@/lib/cn";
-import { partner, verificationDocs, verificationStates, type VerificationStatus } from "@/lib/mock-partner";
+import { partner, verificationDocs, verificationStates } from "@/lib/mock-partner";
+import type { VerificationStatus } from "@/lib/types/partner";
 
 export const metadata = { title: "Verification · Partner workspace · MEHFLIX" };
 
@@ -60,7 +60,6 @@ export default async function VerificationPage({ searchParams }: { searchParams:
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <Chip className="mb-4 sm:hidden">{v.chip}</Chip>
       <PageHeader
         crumbs={[{ label: "Verification" }, { label: "Partner" }]}

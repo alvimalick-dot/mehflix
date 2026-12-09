@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 import { StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { ListingEditor } from "@/components/partner/listing-editor";
 import { load } from "@/lib/api/load";
 import { demoProfile, getMyVendor, verificationLabel } from "@/lib/api/partner";
@@ -15,7 +14,6 @@ export default async function ListingPage() {
   const cities = typeof p.fields.serviceCities === "string" ? p.fields.serviceCities : p.city;
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <ListingEditor
         live={live}
         vendorId={p.id}

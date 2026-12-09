@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
 import { PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { Chip, RequestInbox } from "@/components/partner";
 import { requestsLoaded } from "@/lib/api/partner";
 import { requestById, requestStatusLabel } from "@/lib/mock-partner";
@@ -16,7 +15,6 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   const loaded = requestsLoaded(r);
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <Chip className="mb-4 sm:hidden">{r.status === "new" ? "New request" : requestStatusLabel[r.status]}</Chip>
       <PageHeader
         crumbs={[{ label: "Requests", href: "/partner/requests" }, { label: r.event }]}

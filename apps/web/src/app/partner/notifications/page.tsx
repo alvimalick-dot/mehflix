@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { Button, PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { markAllNotificationsRead, openNotification } from "@/app/actions/partner";
 import { load } from "@/lib/api/load";
 import { demoNotifications, getNotifications, type PartnerNotification } from "@/lib/api/partner";
@@ -34,7 +33,6 @@ export default async function NotificationsPage() {
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Notifications" }, { label: "Partner" }]}
         title="Notifications"

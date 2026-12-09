@@ -1,5 +1,4 @@
 import { PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { PlanCards } from "@/components/partner/plans";
 import { load } from "@/lib/api/load";
 import { demoPlansView, getPlans } from "@/lib/api/partner";
@@ -11,7 +10,6 @@ export default async function SubscriptionPage() {
   const loaded = await load(getPlans, demoPlansView);
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Subscription" }, { label: "Partner" }]}
         title="Grow your business"

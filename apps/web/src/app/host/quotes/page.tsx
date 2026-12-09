@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ButtonLink, PageHeader, StateStrip, StatusPill, Tabs } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { getQuoteBundle, type QuoteBundle } from "@/lib/api/host";
 import { load } from "@/lib/api/load";
 import { pkr } from "@/lib/cn";
-import { hostQuotes, latestRevision, quoteRequests as demoRequests, type HostQuote, type QuoteRequest } from "@/lib/mock-host-bookings";
+import { hostQuotes, latestRevision, quoteRequests as demoRequests } from "@/lib/mock-host-bookings";
+import type { HostQuote, QuoteRequest } from "@/lib/types/host";
 
 export const metadata: Metadata = { title: "Quotes · MEHFLIX" };
 
@@ -34,7 +34,6 @@ export default async function QuotesPage() {
   const accepted = loaded.source === "api" ? quotes.filter((q) => q.status === "accepted").length : 1;
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Overview", href: "/host" }, { label: "Quotes" }]}
         title="Quotes"

@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Breadcrumb, ButtonLink, Display, Dot, StateStrip, TrustBand, buttonClass } from "@/components/ui";
 import { Gallery } from "@/components/public/gallery";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { load } from "@/lib/api/load";
 import { getVendor, type VendorDetail } from "@/lib/api/marketplace";
 import { cn, pkr } from "@/lib/cn";
@@ -52,7 +51,6 @@ export default async function VendorPage({ params }: { params: Promise<{ slug: s
 
   return (
     <div className="pb-24 lg:pb-0">
-      <DataSourceBadge loaded={loaded} />
       <Breadcrumb
         className="mb-4"
         items={[

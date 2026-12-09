@@ -3,7 +3,6 @@ import { Button, Display, PageHeader, StateStrip } from "@/components/ui";
 import { ScreenLabel, StickyActions } from "@/components/host-quotes/bits";
 import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { payDeposit } from "@/app/actions/host";
 import { loadBooking } from "@/lib/api/host";
 import { isUuid } from "@/lib/api/host-format";
@@ -66,7 +65,6 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <ScreenLabel>04 / Protected advance</ScreenLabel>
       <PageHeader
         crumbs={[{ label: "Bookings", href: "/host/bookings" }, { label: "Pay advance" }]}

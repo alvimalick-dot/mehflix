@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import { Button } from "@/components/ui";
 import { changeBookingStatus, type PartnerState } from "@/app/actions/partner";
 import { cn } from "@/lib/cn";
-import type { BookingStatus } from "@/lib/mock-partner";
+import type { BookingStatus } from "@/lib/types/partner";
 
 const STEPS = ["Requested", "Accepted", "Paid", "Completed"] as const;
 

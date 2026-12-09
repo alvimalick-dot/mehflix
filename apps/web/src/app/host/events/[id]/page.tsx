@@ -3,7 +3,6 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EventRunSheet } from "@/components/host/event-run-sheet";
 import { ButtonLink, Display, PageHeader, StateStrip, buttonClass } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { ActionButton } from "@/components/host-quotes/action-button";
 import { completeChecklistItem } from "@/app/actions/host";
 import { loadHostEvent } from "@/lib/api/host";
@@ -43,7 +42,6 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
 
   return (
     <div className="pb-24 sm:pb-0">
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "My events", href: "/host/events" }, { label: event.name }]}
         title={event.name}

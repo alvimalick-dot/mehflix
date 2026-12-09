@@ -4,20 +4,9 @@
  * drafts, past events, budget, shortlist and team.
  */
 import type { RunStatus } from "@/components/ui";
-import { hostEvents, type HostEvent } from "./mock";
-
-export type LineVendor = { name: string; detail: string };
-
-export type EventExtras = {
-  dateLabel: string;
-  dayLabel: string;
-  spent: number;
-  budgetCap: number;
-  shortlist: string[];
-  team: { name: string; role: string }[];
-  /** Vendors per run-sheet line, indexed like `lines`. */
-  lineVendors: LineVendor[][];
-};
+import { hostEvents } from "./mock";
+import type { HostEvent } from "@/lib/types/host";
+import type { LineVendor, EventExtras, EventSummary } from "@/lib/types/host";
 
 export const eventExtras: Record<string, EventExtras> = {
   "brand-futures-2027": {
@@ -85,8 +74,6 @@ export const extrasFor = (e: HostEvent): EventExtras =>
     team: [{ name: "Hira Ahmed", role: "Owner" }],
     lineVendors: e.lines.map(() => []),
   };
-
-export type EventSummary = { id: string; name: string; meta: string; href: string };
 
 export const upcomingEvents: EventSummary[] = hostEvents.map((e) => ({
   id: e.id,

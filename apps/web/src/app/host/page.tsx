@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { EventRunSheet } from "@/components/host/event-run-sheet";
 import { ButtonLink, Card, EmptyState, PageHeader, StatCard, StateStrip, TrustBand } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { demoEventViews, getHostEvents, getOpenQuotes } from "@/lib/api/host";
 import { load } from "@/lib/api/load";
 import { pkr } from "@/lib/cn";
-import { quotes as demoQuotes, type Quote } from "@/lib/mock";
+import { quotes as demoQuotes } from "@/lib/mock";
+import type { Quote } from "@/lib/types/host";
 
 export const metadata: Metadata = { title: "Overview" };
 
@@ -27,7 +27,6 @@ export default async function HostOverviewPage() {
   if (!nextView) {
     return (
       <div>
-        <DataSourceBadge loaded={loaded} />
         <PageHeader title="Overview" subtitle="Plan your first event to start a run sheet." />
         <EmptyState
           title="No events yet"
@@ -47,8 +46,6 @@ export default async function HostOverviewPage() {
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
-      {loaded.source === "api" && <DataSourceBadge loaded={quotesLoaded} />}
       <PageHeader
         title="Overview"
         subtitle={`Next up: ${next.name} · ${next.city} · ${next.dates}`}

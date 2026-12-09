@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ButtonLink, EmptyState, PageHeader, StateStrip, Tabs } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { demoEventTabs, getEventTabs } from "@/lib/api/host";
 import { load } from "@/lib/api/load";
-import type { EventSummary } from "@/lib/mock-host";
+import type { EventSummary } from "@/lib/types/host";
 
 export const metadata: Metadata = { title: "My events" };
 
@@ -28,7 +27,6 @@ export default async function MyEventsPage({ searchParams }: { searchParams: Pro
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "My events", href: "/host/events" }, { label: "MEHFLIX" }]}
         title="My events"

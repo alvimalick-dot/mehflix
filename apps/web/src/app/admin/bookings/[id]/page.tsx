@@ -1,12 +1,12 @@
 import { notFound } from "next/navigation";
 import { Display, PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
 import { DisputeResolution } from "@/components/admin/dispute-resolution";
 import { BoxStatic } from "@/components/admin/fields";
 import { getDispute, getRefundTarget, shortId, type RefundTarget } from "@/lib/api/admin";
 import { load } from "@/lib/api/load";
 import { pkr } from "@/lib/cn";
-import { disputeById, refundRules, resolutionTypes, type Dispute } from "@/lib/mock-admin";
+import { disputeById, refundRules, resolutionTypes } from "@/lib/mock-admin";
+import type { Dispute } from "@/lib/types/admin";
 
 type Detail = { dispute: Dispute; refund: RefundTarget | null };
 
@@ -39,7 +39,6 @@ export default async function DisputeDetailPage({ params }: { params: Promise<{ 
 
   return (
     <div>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Bookings & disputes", href: "/admin/bookings" }, { label: "Operations" }]}
         title={`Dispute #${shortId(d.id)}`}

@@ -1,21 +1,42 @@
 /**
- * Load data from the API, falling back to demo data so screens never break
- * while the backend is offline or an endpoint is still changing.
+ * Load data from the API. `loadOrError` never invents data: on failure the page gets a readable
+ * message to show in `<LoadError>` (`error.isAuth` tells the page the session was not accepted).
  */
-import { ApiError, getAccessToken } from "./client";
-import { AUTH_MODE } from "./session-constants";
+import { ApiError, describeApiError, getAccessToken } from "./client";
+
+export type LoadResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: ApiError | Error; message: string };
+
+export async function loadOrError<T>(fetcher: () => Promise<T>): Promise<LoadResult<T>> {
+  try {
+    return { ok: true, data: await fetcher() };
+  } catch (err) {
+    if (err instanceof ApiError) {
+      if (!err.isNetwork) console.warn(`[mehflix api] ${err.status}: ${err.message}`);
+      const message =
+        err.status === 401 ? "Your session has ended. Sign in again to continue." : err.status === 403 ? "Your account doesn’t have access to this page." : describeApiError(err);
+      return { ok: false, error: err, message };
+    }
+    // Rethrow Next.js control-flow errors (redirect / notFound) untouched.
+    if (err && typeof err === "object" && "digest" in err && typeof (err as { digest?: unknown }).digest === "string" && /^NEXT_/.test((err as { digest: string }).digest)) throw err;
+    console.error("[mehflix api] could not read API response:", err);
+    const error = err instanceof Error ? err : new Error(String(err));
+    return { ok: false, error, message: "We couldn’t read the response from Mehflix. Try again in a moment." };
+  }
+}
 
 export type Source = "api" | "demo";
 
 export type Loaded<T> = {
   data: T;
   source: Source;
-  /** Why demo data is showing (shown in the DataSourceBadge). */
+  /** Why demo data is showing. */
   reason?: string;
 };
 
 type Options = {
-  /** Endpoint needs a signed-in user. Signed out → demo data (optional mode) or the caller's sign-in redirect. */
+  /** Endpoint needs a signed-in user. Signed out → demo data. */
   needsAuth?: boolean;
 };
 
@@ -30,7 +51,7 @@ export async function load<T>(fetcher: () => Promise<T>, demo: T | (() => T), op
     return { data: await fetcher(), source: "api" };
   } catch (err) {
     if (err instanceof ApiError) {
-      if (err.isAuth && AUTH_MODE === "required") throw err; // let the page redirect / show an auth error
+      if (err.isAuth) throw err; // let the page redirect / show an auth error
       const reason = err.isNetwork
         ? "API offline — showing demo data."
         : err.isAuth
