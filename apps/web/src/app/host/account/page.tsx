@@ -11,13 +11,13 @@ export default async function AccountPage() {
   if (!user) redirect("/sign-in?next=%2Fhost%2Faccount");
   const contact = [user.email, user.phone].filter(Boolean).join(" · ");
   const rows: { title: string; body: React.ReactNode; href: string }[] = [
-    { title: "My events", body: "Plans, run sheets and bookings", href: "/host/events" },
+    { title: "My plans", body: "Your events, proposals and bookings", href: "/host/plans" },
     { title: "Notifications", body: "Updates on your events and bookings", href: "/host/notifications" },
-    { title: "Help and support", body: "Message the Mehflix team", href: "/host/inbox" },
+    { title: "Help and support", body: "Message the Mehflix team from any plan", href: "/host/plans" },
   ];
   return (
     <>
-      <PageHeader crumbs={[{ label: "Overview", href: "/host" }, { label: "Your account" }]} title="Your account" subtitle={user.displayName} />
+      <PageHeader crumbs={[{ label: "My plans", href: "/host/plans" }, { label: "Your account" }]} title="Your account" subtitle={user.displayName} />
       {contact && <p className="mb-6 text-muted">{contact}</p>}
       <ul className="flex max-w-xl flex-col gap-1.5">
         {rows.map((r) => (

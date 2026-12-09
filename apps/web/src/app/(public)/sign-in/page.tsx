@@ -17,6 +17,7 @@ export default async function SignInPage({
   const one = (k: string) => (Array.isArray(sp[k]) ? sp[k]![0] : (sp[k] as string | undefined));
   const next = safeNext(one("next"));
   const user = await getSessionUser();
+  const sendingPlan = next?.startsWith("/host/plans/submit");
   return (
     <div className="grid items-start gap-10 md:grid-cols-[minmax(0,590px)_1fr] md:gap-12 lg:gap-16">
       <figure className="relative hidden aspect-[590/756] overflow-hidden bg-ink md:block">
@@ -36,11 +37,17 @@ export default async function SignInPage({
       </figure>
 
       <div className="md:pt-6">
-        <Display className="text-[2.25rem] leading-tight md:text-[2.75rem]">Welcome to MEHFLIX</Display>
-        <p className="mt-3 mb-8 text-muted">Sign up or log in to plan events or list your business.</p>
+        <Display className="text-[2.25rem] leading-tight md:text-[2.75rem]">{sendingPlan ? "Almost there" : "Welcome to MEHFLIX"}</Display>
+        <p className="mt-3 mb-8 text-muted">
+          {sendingPlan
+            ? "Sign in with your mobile number so our team can reach you about your plan. Your plan is saved and will be sent next."
+            : "Sign up or log in to plan events or list your business."}
+        </p>
         {one("reason") === "role" && (
           <p role="alert" className="mb-6 border-[1.5px] border-ink bg-rev-pink px-4 py-3 text-sm">
-            Your account can’t open that workspace. Log in with a different account to continue.
+            {sendingPlan
+              ? "This account is set up for supplying events, so it can’t send an event plan. Log in with your personal mobile number instead."
+              : "Your account can’t open that workspace. Log in with a different account to continue."}
           </p>
         )}
         {user && (

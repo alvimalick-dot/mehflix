@@ -9,6 +9,7 @@ const AREA_ROLES: Record<string, SessionUser["roles"]> = {
   "/host": ["customer", "super_admin"],
   "/partner": ["vendor", "super_admin"],
   "/admin": ["reviewer", "super_admin"],
+  "/team": ["coordinator", "super_admin"],
 };
 
 export function proxy(request: NextRequest) {
@@ -42,5 +43,5 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/host/:path*", "/partner/:path*", "/admin/:path*"],
+  matcher: ["/host/:path*", "/partner/:path*", "/admin/:path*", "/team/:path*"],
 };

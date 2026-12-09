@@ -8,7 +8,7 @@ import type { SessionUser } from "@/lib/api/session-constants";
 import { cn } from "@/lib/cn";
 import { Logo } from "./public";
 
-export type WorkspaceRole = "host" | "partner" | "admin";
+export type WorkspaceRole = "host" | "partner" | "admin" | "team";
 
 type NavItem = { label: string; href: string; icon: string };
 
@@ -17,12 +17,10 @@ const NAV: Record<WorkspaceRole, { title: string; footer: string; items: NavItem
     title: "Host workspace",
     footer: "Plan your event. We handle the rest.",
     items: [
-      { label: "Overview", href: "/host", icon: "⌂" },
-      { label: "My events", href: "/host/events", icon: "▤" },
-      { label: "Quotes", href: "/host/quotes", icon: "▧" },
-      { label: "Bookings", href: "/host/bookings", icon: "▣" },
-      { label: "Inbox", href: "/host/inbox", icon: "▭" },
-      { label: "Company settings", href: "/host/company", icon: "◎" },
+      { label: "My plans", href: "/host/plans", icon: "⌂" },
+      { label: "Plan a new event", href: "/plan", icon: "✧" },
+      { label: "Notifications", href: "/host/notifications", icon: "▭" },
+      { label: "Account", href: "/host/account", icon: "◎" },
     ],
   },
   partner: {
@@ -37,6 +35,13 @@ const NAV: Record<WorkspaceRole, { title: string; footer: string; items: NavItem
       { label: "Subscription", href: "/partner/subscription", icon: "✧" },
       { label: "Earnings", href: "/partner/earnings", icon: "◫" },
       { label: "Verification", href: "/partner/verification", icon: "◎" },
+    ],
+  },
+  team: {
+    title: "Mehflix team",
+    footer: "Every plan, one team.",
+    items: [
+      { label: "All plans", href: "/team/plans", icon: "⌂" },
     ],
   },
   admin: {
@@ -151,15 +156,16 @@ export function WorkspaceShell({
             <span className="sr-only">Search workspace</span>
             <input
               type="search"
-              placeholder={role === "host" ? "Find an event or booking" : "Search workspace"}
+              placeholder={role === "host" ? "Find a plan" : "Search workspace"}
               className="min-h-11 w-full bg-transparent text-sm outline-none placeholder:text-muted"
             />
           </label>
           <div className="ms-auto flex items-center gap-6 text-sm font-bold">
-            <Link href={`${root}/notifications`} className="flex items-center gap-2">
-              Notifications <span aria-hidden className="size-2.5 rounded-full bg-ink" />
-              <span className="sr-only">(unread)</span>
-            </Link>
+            {role !== "team" && (
+              <Link href={`${root}/notifications`} className="flex items-center gap-2">
+                Notifications
+              </Link>
+            )}
             <details className="relative">
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 [&::-webkit-details-marker]:hidden">
                 <span className="hidden sm:inline">{user?.displayName ?? "Account"}</span>

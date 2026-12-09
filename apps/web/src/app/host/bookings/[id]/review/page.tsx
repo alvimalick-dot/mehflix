@@ -15,8 +15,8 @@ export default async function ReviewBookingPage({ params }: { params: Promise<{ 
   if (!loaded.ok) {
     return (
       <>
-        <PageHeader crumbs={[{ label: "Bookings", href: "/host/bookings" }, { label: "Review" }]} title="Review" />
-        <LoadError message={loaded.message} retryHref={`/host/bookings/${id}`} />
+        <PageHeader crumbs={[{ label: "My plans", href: "/host/plans" }, { label: "Review" }]} title="Review" />
+        <LoadError message={loaded.message} retryHref={`/host/bookings/${id}/review`} />
       </>
     );
   }
@@ -29,9 +29,8 @@ export default async function ReviewBookingPage({ params }: { params: Promise<{ 
       <ScreenLabel>02 / Completion and review</ScreenLabel>
       <PageHeader
         crumbs={[
-          { label: "Bookings", href: "/host/bookings" },
-          { label: `#${ref}`, href: `/host/bookings/${b.id}` },
-          { label: "Review" },
+          { label: "My plans", href: "/host/plans" },
+          { label: `Review #${ref}` },
         ]}
         title={
           <>
