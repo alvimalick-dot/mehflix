@@ -17,7 +17,7 @@ const MAX_PAGE = 100;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (id: string) => UUID.test(id);
-/** Short, readable reference for a UUID ("3f2a9c1e"). Demo ids pass through. */
+/** Short, readable reference for a UUID ("3f2a9c1e"). */
 export const shortId = (id: string | null | undefined) => (!id ? "" : isUuid(id) ? id.slice(0, 8) : id);
 
 function paged<T>(res: unknown, adapt: (x: Obj) => T, fallbackPage = 1): Paged<T> {

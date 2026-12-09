@@ -5,6 +5,7 @@
  *
  * Server-only (uses the session cookie through `api()`).
  */
+import { unstable_rethrow } from "next/navigation";
 import type { RunStatus, Tier } from "@/components/ui";
 import type { RunLine } from "@/components/ui/production";
 import { pkr } from "@/lib/cn";
@@ -41,6 +42,7 @@ async function optional<T>(label: string, fn: () => Promise<T>, fallback: T): Pr
   try {
     return await fn();
   } catch (err) {
+    unstable_rethrow(err);
     console.warn(`[mehflix api] ${label} unavailable:`, err instanceof Error ? err.message : err);
     return fallback;
   }

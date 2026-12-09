@@ -41,7 +41,6 @@ export default async function RequestQuotePage({ searchParams }: { searchParams:
           initialSelected={ctx.initial}
           sessions={ctx.sessions as SessionNeed[]}
           city={ctx.city}
-          live
           eventName={ctx.eventName}
         />
       )}

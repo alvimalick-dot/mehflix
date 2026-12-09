@@ -74,9 +74,6 @@ export function PublicFooter() {
           <Link href="/host/events">Plan company events</Link>
           <Link href="/partner/onboarding">List your business</Link>
           <Link href="/how-it-works">Help &amp; support</Link>
-          <Link href="/ur" lang="ur" className="font-urdu">
-            اردو
-          </Link>
         </nav>
       </div>
     </footer>

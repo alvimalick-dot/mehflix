@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useState } from "react";
 import { requestQuotes } from "@/app/actions/host";
 import { Button } from "@/components/ui";
@@ -18,26 +17,20 @@ export function RequestForm({
   initialSelected,
   sessions,
   city,
-  live = false,
   eventName = "",
 }: {
   vendors: VendorOption[];
   initialSelected: string[];
   sessions: SessionNeed[];
   city: string;
-  /** API mode: `slug` is the vendor id, session `id` is the event session id; submit posts quote requests. */
-  live?: boolean;
   eventName?: string;
 }) {
-  const router = useRouter();
   const [selected, setSelected] = useState<string[]>(initialSelected);
   const [needs, setNeeds] = useState(() => Object.fromEntries(sessions.map((s) => [s.id, s.text])));
   const [files, setFiles] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [sendingDemo, setSending] = useState(false);
-  const [state, sendRequest, sendingLive] = useActionState(requestQuotes, {});
+  const [state, sendRequest, sending] = useActionState(requestQuotes, {});
   const [idempotencyKey] = useState(() => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now())));
-  const sending = sendingDemo || sendingLive;
   const shownError = error ?? state.error ?? null;
 
   const filled = sessions.filter((s) => needs[s.id]?.trim()).length;
@@ -58,17 +51,12 @@ export function RequestForm({
       setError("Add what you need for at least one session.");
       return;
     }
-    if (live) {
-      const fd = new FormData();
-      for (const id of selected) fd.append("vendorIds", id);
-      fd.set("eventName", eventName);
-      fd.set("idempotencyKey", idempotencyKey);
-      fd.set("needs", JSON.stringify(sessions.map((s) => ({ sessionId: s.id, activity: s.activity, text: needs[s.id] ?? "" }))));
-      startTransition(() => sendRequest(fd));
-      return;
-    }
-    setSending(true);
-    router.push(`/host/quotes/request/sent?n=${selected.length}&s=${filled}`);
+    const fd = new FormData();
+    for (const id of selected) fd.append("vendorIds", id);
+    fd.set("eventName", eventName);
+    fd.set("idempotencyKey", idempotencyKey);
+    fd.set("needs", JSON.stringify(sessions.map((s) => ({ sessionId: s.id, activity: s.activity, text: needs[s.id] ?? "" }))));
+    startTransition(() => sendRequest(fd));
   }
 
   const summary = (
