@@ -206,7 +206,7 @@ export type TeamPlan = {
   timeline: { from: PlanStatus | null; to: PlanStatus; at: string; reason: string | null }[];
 };
 
-export type TeamMember = { id: string; email: string; phone: string | null; name: string };
+export type TeamMember = { id: string; email: string; phone: string | null; name: string; isAdmin: boolean; isPlanner: boolean; openPlans: number };
 
 export async function getTeamPlans(q: { status?: string; mine?: boolean }): Promise<TeamPlanSummary[]> {
   return listOf<TeamPlanSummary>(

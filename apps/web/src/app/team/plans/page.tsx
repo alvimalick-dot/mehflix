@@ -23,7 +23,10 @@ export default async function TeamPlansPage({ searchParams }: { searchParams: Pr
   const sp = await searchParams;
   const status = typeof sp.status === "string" && sp.status in PLAN_STATUS_LABEL ? (sp.status as PlanStatus) : undefined;
   const mine = sp.mine === "1";
-  const loaded = await loadOrError(() => getTeamPlans({ status, mine }), { signInNext: "/team/plans" });
+  // One request for everything (respecting "mine"); counts and the filtered list both come from it.
+  const all = await loadOrError(() => getTeamPlans({ mine }), { signInNext: "/team/plans" });
+  const loaded = all.ok ? { ...all, data: status ? all.data.filter((p) => p.status === status) : all.data } : all;
+  const count = (s?: PlanStatus) => (all.ok ? (s ? all.data.filter((p) => p.status === s).length : all.data.length) : null);
   const href = (s?: PlanStatus, m = mine) => {
     const q = new URLSearchParams({ ...(s ? { status: s } : {}), ...(m ? { mine: "1" } : {}) }).toString();
     return q ? `/team/plans?${q}` : "/team/plans";
@@ -41,6 +44,11 @@ export default async function TeamPlansPage({ searchParams }: { searchParams: Pr
             className={cn("inline-flex min-h-11 items-center border px-4 text-sm font-bold", f.status === status ? "border-ink bg-ink text-white" : "border-line bg-white hover:border-ink")}
           >
             {f.label}
+            {count(f.status) !== null && (
+              <span className={cn("ms-2 tnum", f.status === "submitted" && count(f.status)! > 0 && f.status !== status ? "rounded-full bg-marquee px-2 text-white" : "opacity-70")}>
+                {count(f.status)}
+              </span>
+            )}
           </Link>
         ))}
         <Link href={href(status, !mine)} className={cn("ms-auto inline-flex min-h-11 items-center border px-4 text-sm font-bold", mine ? "border-ink bg-ink text-white" : "border-line bg-white hover:border-ink")}>

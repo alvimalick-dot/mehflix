@@ -377,4 +377,37 @@ describe("managed plans", { skip: !enabled ? reason : false }, () => {
     assert.equal(cancelled.payment.refundedMinor, String(100_000_00));
     assert.equal(await prisma.booking.count({ where: { planItem: { planRequestId: plan.id }, status: "cancelled" } }), 1);
   });
+  test("team members: only a super admin adds or removes planners", async () => {
+    const adminAuth = randomUUID();
+    const admin = await prisma.user.create({
+      data: { email: `mp-admin-${tag}@test.local`, authUserId: adminAuth, roles: { create: [{ role: "super_admin" }] }, profile: { create: { displayName: "Mp Admin" } } },
+    });
+    const newbie = `mp-customerB-${tag}@test.local`;
+    try {
+      // A planner can see the team but not change it.
+      assert.equal((await http("/api/team/members", AUTH.coordinator)).status, 200);
+      const denied = await http("/api/team/members", AUTH.coordinator, { method: "POST", body: JSON.stringify({ email: newbie }) });
+      assert.equal(denied.status, 403);
+
+      const unknown = await http("/api/team/members", adminAuth, { method: "POST", body: JSON.stringify({ email: `nobody-${tag}@test.local` }) });
+      assert.equal(unknown.status, 404);
+      assert.match(unknown.text, /sign up first/);
+
+      const added = await http("/api/team/members", adminAuth, { method: "POST", body: JSON.stringify({ email: newbie.toUpperCase() }) });
+      assert.equal(added.status, 201);
+      const member = (JSON.parse(added.text) as { id: string; isPlanner: boolean }[]).find((m) => m.id === ids.customerB);
+      assert.ok(member?.isPlanner, "customer B is now a planner");
+      // The new planner can open the team desk.
+      assert.equal((await http("/api/team/plans", AUTH.customerB)).status, 200);
+
+      const removed = await http(`/api/team/members/${ids.customerB}`, adminAuth, { method: "DELETE" });
+      assert.equal(removed.status, 200);
+      assert.equal((await http("/api/team/plans", AUTH.customerB)).status, 403);
+      assert.equal(await prisma.auditLog.count({ where: { actorUserId: admin.id, action: { in: ["role.grant", "role.revoke"] } } }), 2);
+    } finally {
+      await prisma.userRole.deleteMany({ where: { userId: ids.customerB!, role: "coordinator" } });
+      await prisma.auditLog.deleteMany({ where: { actorUserId: admin.id } });
+      await prisma.user.delete({ where: { id: admin.id } });
+    }
+  });
 });

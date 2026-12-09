@@ -103,3 +103,29 @@ export async function completePlan(_p: TeamState, form: FormData): Promise<TeamS
   if (form.get("confirm") !== "on") return { error: "Tick the box to confirm the event has happened." };
   return send(text(form, "planId"), "/complete", "POST", {}, "Marked complete. The customer can now leave reviews.");
 }
+
+/* ---------------- Team members (super admin) ---------------- */
+
+export async function addTeamMember(_p: TeamState, form: FormData): Promise<TeamState> {
+  const email = text(form, "email").toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Enter a valid email address." };
+  try {
+    await api("/api/team/members", { method: "POST", auth: "required", body: { email } });
+  } catch (err) {
+    return { error: describeApiError(err) };
+  }
+  revalidatePath("/team/members");
+  return { ok: true, info: `${email} is now a Mehflix planner.` };
+}
+
+export async function removeTeamMember(_p: TeamState, form: FormData): Promise<TeamState> {
+  const userId = text(form, "userId");
+  if (!UUID.test(userId)) return { error: "Unknown team member." };
+  try {
+    await api(`/api/team/members/${userId}`, { method: "DELETE", auth: "required" });
+  } catch (err) {
+    return { error: describeApiError(err) };
+  }
+  revalidatePath("/team/members");
+  return { ok: true, info: "Removed from the team." };
+}

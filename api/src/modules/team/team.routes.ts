@@ -29,6 +29,25 @@ router.get("/members", asyncHandler(async (_req, res) => {
   res.json(await svc.listTeamMembers());
 }));
 
+// Managing who is on the team is for super admins only.
+router.post(
+  "/members",
+  requireRole("super_admin"),
+  validateBody(z.object({ email: z.string().trim().email().max(254) })),
+  asyncHandler(async (req, res) => {
+    res.status(201).json(await svc.addTeamMember(req.auth!.userId, req.body.email));
+  }),
+);
+
+router.delete(
+  "/members/:userId",
+  requireRole("super_admin"),
+  validateParams(z.object({ userId: uuidSchema })),
+  asyncHandler(async (req, res) => {
+    res.json(await svc.removeTeamMember(req.auth!.userId, req.params.userId as string));
+  }),
+);
+
 router.get(
   "/plans",
   validateQuery(z.object({ status: planStatusSchema.optional(), mine: z.enum(["1", "true"]).optional() })),

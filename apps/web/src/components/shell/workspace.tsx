@@ -42,6 +42,7 @@ const NAV: Record<WorkspaceRole, { title: string; footer: string; items: NavItem
     footer: "Every plan, one team.",
     items: [
       { label: "All plans", href: "/team/plans", icon: "⌂" },
+      { label: "Team members", href: "/team/members", icon: "◎" },
     ],
   },
   admin: {
@@ -77,7 +78,12 @@ export function WorkspaceShell({
 }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
-  const cfg = NAV[role];
+  const base = NAV[role];
+  // Super admins also run the Mehflix team desk; give them a way in from the admin area.
+  const cfg =
+    role === "admin" && user?.roles.includes("super_admin")
+      ? { ...base, items: [...base.items, { label: "Team desk", href: "/team/plans", icon: "✦" }] }
+      : base;
   const root = `/${role}`;
 
   const nav = (

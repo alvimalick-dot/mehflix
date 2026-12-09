@@ -3,6 +3,7 @@
  * and super admins reach these functions (router guard). The team sees vendor
  * contact details and cost prices; customers never do.
  */
+import { setStaffRole } from "../admin/admin.service";
 import { Prisma } from "@prisma/client";
 import type { PlanStatus } from "@prisma/client";
 import { prisma } from "../../config/prisma";
@@ -165,10 +166,39 @@ export async function getPlan(planId: string) {
 export async function listTeamMembers() {
   const users = await prisma.user.findMany({
     where: { status: "active", roles: { some: { role: { in: ["coordinator", "super_admin"] } } } },
-    select: { id: true, email: true, phone: true, profile: { select: { displayName: true } } },
+    select: {
+      id: true,
+      email: true,
+      phone: true,
+      profile: { select: { displayName: true } },
+      roles: { select: { role: true } },
+      _count: { select: { coordinatedPlans: { where: { status: { notIn: ["completed", "cancelled"] } } } } },
+    },
     orderBy: { email: "asc" },
   });
-  return users.map((u) => ({ id: u.id, email: u.email, phone: u.phone, name: u.profile?.displayName ?? u.email }));
+  return users.map((u) => ({
+    id: u.id,
+    email: u.email,
+    phone: u.phone,
+    name: u.profile?.displayName ?? u.email,
+    isAdmin: u.roles.some((r) => r.role === "super_admin"),
+    isPlanner: u.roles.some((r) => r.role === "coordinator"),
+    openPlans: u._count.coordinatedPlans,
+  }));
+}
+
+/** Super admin: give an existing account the planner (coordinator) role. They must have signed up first. */
+export async function addTeamMember(actorId: string, email: string) {
+  const user = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
+  if (!user) throw new NotFoundError("No Mehflix account uses that email. Ask them to sign up first, then add them.");
+  await setStaffRole(actorId, user.id, "coordinator", true);
+  return listTeamMembers();
+}
+
+/** Super admin: take the planner role away. Their plans stay assigned until someone reassigns them. */
+export async function removeTeamMember(actorId: string, userId: string) {
+  await setStaffRole(actorId, userId, "coordinator", false);
+  return listTeamMembers();
 }
 
 export async function assignPlan(actorId: string, planId: string, coordinatorId?: string) {

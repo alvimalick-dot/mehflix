@@ -7,6 +7,7 @@ import { Card, Field, Input, KeyValue, PageHeader, Select, Textarea } from "@/co
 import { LoadError } from "@/components/ui/load-error";
 import { ApiError } from "@/lib/api/client";
 import { loadOrError, rupees } from "@/lib/api/load";
+import { searchVendors, toUiCategory } from "@/lib/api/marketplace";
 import { formatDate, formatTime, getTeamMembers, getTeamPlan, PLAN_STATUS_LABEL } from "@/lib/api/plans";
 import { cn, pkr } from "@/lib/cn";
 
@@ -49,6 +50,21 @@ export default async function TeamPlanPage({ params }: { params: Promise<{ id: s
   const confirmed = p.items.filter((i) => i.vendorStatus === "confirmed");
   const canPropose = open && confirmed.length > 0 && confirmed.length === live.length;
   const hidden = { planId: p.id };
+
+  // Replacement options for declined vendors: same category and city, free on the first event day, not already in the plan.
+  const firstDay = p.event.sessions[0]
+    ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date(p.event.sessions[0].startsAt))
+    : undefined;
+  const inPlan = new Set(p.items.map((i) => i.vendor.slug));
+  const declinedCategories = [...new Set(p.items.filter((i) => i.vendorStatus === "declined").map((i) => i.vendor.category.slug))];
+  const candidates = new Map(
+    await Promise.all(
+      declinedCategories.map(async (cat) => {
+        const found = await searchVendors({ category: toUiCategory(cat), city: p.event.city?.slug, date: firstDay, sort: "rating", page: 1, pageSize: 30 }).catch(() => null);
+        return [cat, found ? found.items.filter((v) => !inPlan.has(v.slug)) : null] as const;
+      }),
+    ),
+  );
 
   return (
     <div>
@@ -149,9 +165,37 @@ export default async function TeamPlanPage({ params }: { params: Promise<{ id: s
                       <summary className="min-h-11 cursor-pointer content-center text-sm font-bold">Suggest a replacement</summary>
                       <ActionForm action={addReplacement} hidden={{ ...hidden, replacesItemId: it.id }} submitLabel="Add replacement" variant="ink" size="sm" className="mt-2">
                         <div className="grid gap-3 sm:grid-cols-2">
-                          <Field label="Vendor profile slug" htmlFor={`rs-${it.id}`} hint="The end of their link, e.g. grand-atrium-lahore">
-                            <Input id={`rs-${it.id}`} name="vendorSlug" required />
-                          </Field>
+                          {(() => {
+                            const options = candidates.get(it.vendor.category.slug);
+                            if (options === null || options === undefined) {
+                              return (
+                                <Field label="Vendor profile slug" htmlFor={`rs-${it.id}`} hint="Couldn’t load suggestions. Type the end of their profile link.">
+                                  <Input id={`rs-${it.id}`} name="vendorSlug" required />
+                                </Field>
+                              );
+                            }
+                            if (options.length === 0) {
+                              return (
+                                <Field label="Vendor profile slug" htmlFor={`rs-${it.id}`} hint={`No other ${it.vendor.category.name.toLowerCase()} vendors are free that day in this city. Type a slug to add someone anyway.`}>
+                                  <Input id={`rs-${it.id}`} name="vendorSlug" required />
+                                </Field>
+                              );
+                            }
+                            return (
+                              <Field label={`Replacement (${options.length} free that day)`} htmlFor={`rs-${it.id}`}>
+                                <Select id={`rs-${it.id}`} name="vendorSlug" required defaultValue="">
+                                  <option value="" disabled>
+                                    Choose a vendor…
+                                  </option>
+                                  {options.map((v) => (
+                                    <option key={v.slug} value={v.slug}>
+                                      {v.name} · ★ {v.rating.toFixed(1)} · {v.priceText}
+                                    </option>
+                                  ))}
+                                </Select>
+                              </Field>
+                            );
+                          })()}
                           <Field label="Vendor cost (PKR, optional)" htmlFor={`rc-${it.id}`}>
                             <Input id={`rc-${it.id}`} name="vendorCost" inputMode="numeric" />
                           </Field>
