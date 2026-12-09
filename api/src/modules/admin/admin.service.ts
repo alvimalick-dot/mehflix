@@ -6,6 +6,7 @@ import { BadRequestError, NotFoundError, UnprocessableError } from "../../lib/er
 import { notify } from "../../lib/notify";
 import { audit } from "../../lib/audit";
 import { vendorPrivateInclude, toPrivateVendor } from "../vendors/vendor.serialize";
+import { recomputeVendorRanking } from "../vendors/ranking.service";
 
 export async function listVendorQueue(query: {
   status?: string; q?: string; page: number; pageSize: number;
@@ -86,6 +87,10 @@ export async function reviewVendor(actorUserId: string, vendorId: string, input:
 
   await audit(actorUserId, `vendor.${input.action}`, "vendor", vendorId, { reasonCode: input.reasonCode });
   await notify({ userId: vendor.ownerUserId, type: `vendor.${input.action}`, payload: { vendorId, reasonCode: input.reasonCode, reasonText: input.reasonText } });
+
+  if (toStatus === "approved") {
+    await recomputeVendorRanking(vendorId);
+  }
 
   return getVendorAdmin(vendorId);
 }
@@ -202,4 +207,79 @@ export async function updatePlatformSetting(actorUserId: string, key: string, va
   });
   await audit(actorUserId, "platform_setting.update", "platform_setting", key, { value });
   return setting;
+}
+
+// Marketplace analytics (Milestone 3)
+export async function getMarketplaceAnalytics() {
+  const now = new Date();
+  const since = new Date(now.getTime() - 30 * 24 * 3_600_000);
+
+  const [
+    totalUsers,
+    newUsers30d,
+    vendorsByStatus,
+    bookingsByStatus,
+    newBookings30d,
+    payments,
+    refunds,
+    escrowByDirection,
+    openDisputes,
+    pendingReviews,
+    activeSubscriptions,
+    featuredSubscriptions,
+  ] = await Promise.all([
+    prisma.user.count(),
+    prisma.user.count({ where: { createdAt: { gte: since } } }),
+    prisma.vendor.groupBy({
+      by: ["verificationStatus"],
+      where: { deletedAt: null },
+      _count: { _all: true },
+    }),
+    prisma.booking.groupBy({
+      by: ["status"],
+      where: { deletedAt: null },
+      _count: { _all: true },
+    }),
+    prisma.booking.count({ where: { deletedAt: null, createdAt: { gte: since } } }),
+    prisma.payment.aggregate({
+      where: { status: "succeeded" },
+      _sum: { amount: true },
+      _count: { _all: true },
+    }),
+    prisma.refund.aggregate({ where: { status: "succeeded" }, _sum: { amount: true } }),
+    prisma.ledgerEntry.groupBy({
+      by: ["direction"],
+      where: { account: "platform_escrow" },
+      _sum: { amount: true },
+    }),
+    prisma.dispute.count({ where: { status: { in: ["open", "under_review"] } } }),
+    prisma.review.count({ where: { moderationStatus: "pending" } }),
+    prisma.vendorSubscription.count({ where: { status: "active" } }),
+    prisma.vendorSubscription.count({ where: { status: "active", featuredUntil: { gt: now } } }),
+  ]);
+
+  const grossPaid = payments._sum.amount ?? 0n;
+  const refunded = refunds._sum.amount ?? 0n;
+  const escrowCredit = escrowByDirection.find((row) => row.direction === "credit")?._sum.amount ?? 0n;
+  const escrowDebit = escrowByDirection.find((row) => row.direction === "debit")?._sum.amount ?? 0n;
+
+  return {
+    generatedAt: now.toISOString(),
+    users: { total: totalUsers, newLast30Days: newUsers30d },
+    vendors: Object.fromEntries(vendorsByStatus.map((row) => [row.verificationStatus, row._count._all])),
+    bookings: {
+      byStatus: Object.fromEntries(bookingsByStatus.map((row) => [row.status, row._count._all])),
+      newLast30Days: newBookings30d,
+    },
+    payments: {
+      succeededCount: payments._count._all,
+      grossPaid: grossPaid.toString(),
+      refunded: refunded.toString(),
+      netPaid: (grossPaid - refunded).toString(),
+    },
+    ledger: { platformEscrowBalance: (escrowCredit - escrowDebit).toString() },
+    disputes: { open: openDisputes },
+    reviews: { pendingModeration: pendingReviews },
+    subscriptions: { active: activeSubscriptions, featured: featuredSubscriptions },
+  };
 }

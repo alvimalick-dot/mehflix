@@ -3,6 +3,7 @@ import { prisma } from "../../config/prisma";
 import { BadRequestError, ForbiddenError, NotFoundError, UnprocessableError } from "../../lib/errors";
 import { notify } from "../../lib/notify";
 import { audit } from "../../lib/audit";
+import { getPaymentProvider } from "../../lib/payments/provider";
 
 type Tx = Prisma.TransactionClient;
 
@@ -99,15 +100,27 @@ export async function payDeposit(userId: string, bookingId: string, input: { ide
   }
   if (booking.depositAmount <= 0n) throw new BadRequestError("This booking has no deposit due.");
 
+  const provider = getPaymentProvider();
+  const charge = await provider.charge({
+    bookingId,
+    amount: booking.depositAmount,
+    currency: booking.currency,
+    kind: "deposit",
+  });
+  if (charge.status !== "succeeded") {
+    throw new UnprocessableError("The payment could not be completed. Please retry.");
+  }
+
   const payment = await prisma.$transaction(async (tx) => {
     const created = await tx.payment.create({
       data: {
         bookingId,
-        provider: "stub",
+        provider: charge.provider,
+        providerRef: charge.providerRef,
         kind: "deposit",
         amount: booking.depositAmount,
         currency: booking.currency,
-        status: "succeeded",
+        status: charge.status,
         idempotencyKey: input.idempotencyKey ?? null,
       },
     });
@@ -117,7 +130,7 @@ export async function payDeposit(userId: string, bookingId: string, input: { ide
 
     await tx.booking.update({ where: { id: bookingId }, data: { status: "paid" } });
     await tx.bookingStateEvent.create({
-      data: { bookingId, fromStatus: "accepted", toStatus: "paid", actorUserId: userId, reason: "stub deposit" },
+      data: { bookingId, fromStatus: "accepted", toStatus: "paid", actorUserId: userId, reason: `${charge.provider} deposit` },
     });
 
     return created;

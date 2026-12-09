@@ -19,6 +19,7 @@ import reviewRoutes from "./modules/reviews/reviews.routes";
 import paymentRoutes from "./modules/payments/payments.routes";
 import disputeRoutes from "./modules/disputes/disputes.routes";
 import configRoutes from "./modules/config/config.routes";
+import subscriptionRoutes from "./modules/subscriptions/subscription.routes";
 
 export function createApp(): Express {
   const app = express();
@@ -46,6 +47,7 @@ export function createApp(): Express {
   app.use("/api/reviews", reviewRoutes);
   app.use("/api/payments", paymentRoutes);
   app.use("/api/disputes", disputeRoutes);
+  app.use("/api/subscriptions", subscriptionRoutes);
   app.use("/api/config", configRoutes);
   app.use("/api/admin", adminRoutes);
 

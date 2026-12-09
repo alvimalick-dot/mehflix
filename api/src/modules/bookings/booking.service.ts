@@ -4,6 +4,7 @@ import { canTransition, BOOKING_TRANSITIONS } from "@mehflix/shared";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnprocessableError } from "../../lib/errors";
 import { notify } from "../../lib/notify";
 import { audit } from "../../lib/audit";
+import { recomputeVendorRanking } from "../vendors/ranking.service";
 
 const bookingInclude = {
   vendor: { include: { category: true, city: true } },
@@ -15,6 +16,11 @@ const bookingInclude = {
 } satisfies Prisma.BookingInclude;
 
 type BookingFull = Prisma.BookingGetPayload<{ include: typeof bookingInclude }>;
+
+const quoteRequestInclude = {
+  vendors: { include: { vendor: { include: { category: true, city: true } } } },
+  inquiries: { include: { quotes: { include: { items: true }, orderBy: { createdAt: "desc" as const } } } },
+} satisfies Prisma.QuoteRequestInclude;
 
 const RETRYABLE_DB_CODES = ["40P01", "40001"] as const;
 
@@ -201,6 +207,10 @@ export async function transitionBooking(userId: string, bookingId: string, toSta
 
   await audit(userId, `booking.${to}`, "booking", bookingId);
 
+  if (to === "completed") {
+    await recomputeVendorRanking(booking.vendorId);
+  }
+
   const notifyUserId = isCustomer ? booking.vendor.ownerUserId : booking.customerUserId;
   await notify({ userId: notifyUserId, type: `booking.${to}`, payload: { bookingId } });
 
@@ -212,6 +222,20 @@ export async function transitionBooking(userId: string, bookingId: string, toSta
 export async function createQuoteRequest(userId: string, input: {
   eventSessionId: string; title: string; message: string; vendorIds: string[]; idempotencyKey?: string;
 }) {
+  const scope = "quote_request";
+  if (input.idempotencyKey) {
+    const existing = await prisma.idempotencyKey.findUnique({
+      where: { scope_key_userId: { scope, key: input.idempotencyKey, userId } },
+    });
+    if (existing?.resourceId) {
+      const existingRequest = await prisma.quoteRequest.findUnique({
+        where: { id: existing.resourceId },
+        include: quoteRequestInclude,
+      });
+      if (existingRequest) return existingRequest;
+    }
+  }
+
   const session = await prisma.eventSession.findUnique({
     where: { id: input.eventSessionId },
     include: { event: true },
@@ -219,29 +243,108 @@ export async function createQuoteRequest(userId: string, input: {
   if (!session) throw new NotFoundError("Event session not found.");
   if (session.event.customerUserId !== userId) throw new ForbiddenError();
 
-  const qr = await prisma.quoteRequest.create({
-    data: {
-      eventSessionId: input.eventSessionId,
-      customerUserId: userId,
-      title: input.title,
-      message: input.message,
-      idempotencyKey: input.idempotencyKey ?? null,
-      vendors: {
-        create: input.vendorIds.map((vendorId) => ({ vendorId })),
-      },
-    },
-    include: { vendors: true },
+  const vendors = await prisma.vendor.findMany({
+    where: { id: { in: input.vendorIds }, verificationStatus: "approved", suspendedAt: null, deletedAt: null },
+    select: { id: true, ownerUserId: true },
   });
+  if (vendors.length !== input.vendorIds.length) {
+    throw new BadRequestError("One or more vendors are not available for quote requests.");
+  }
 
-  // Notify each vendor
-  for (const v of qr.vendors) {
-    const vendor = await prisma.vendor.findUnique({ where: { id: v.vendorId } });
-    if (vendor) {
-      await notify({ userId: vendor.ownerUserId, type: "quote_request.received", payload: { quoteRequestId: qr.id } });
+  let createdId: string;
+  try {
+    createdId = await prisma.$transaction(async (tx) => {
+      const created = await tx.quoteRequest.create({
+        data: {
+          eventSessionId: input.eventSessionId,
+          customerUserId: userId,
+          title: input.title,
+          message: input.message,
+          idempotencyKey: input.idempotencyKey ?? null,
+          vendors: { create: input.vendorIds.map((vendorId) => ({ vendorId })) },
+        },
+        select: { id: true },
+      });
+
+      // A quote request fans out into one inquiry per invited vendor, so each
+      // vendor can respond with a quote against a stable inquiry id.
+      await tx.inquiry.createMany({
+        data: input.vendorIds.map((vendorId) => ({
+          quoteRequestId: created.id,
+          eventSessionId: input.eventSessionId,
+          vendorId,
+          message: input.message,
+        })),
+      });
+
+      if (input.idempotencyKey) {
+        await tx.idempotencyKey.create({
+          data: {
+            scope,
+            key: input.idempotencyKey,
+            userId,
+            resourceType: "quote_request",
+            resourceId: created.id,
+          },
+        });
+      }
+
+      return created.id;
+    });
+  } catch (err) {
+    // A concurrent retry lost the unique race: return the persisted winner.
+    if (input.idempotencyKey && (err as { code?: string }).code === "P2002") {
+      const winner = await prisma.idempotencyKey.findUnique({
+        where: { scope_key_userId: { scope, key: input.idempotencyKey, userId } },
+      });
+      if (winner?.resourceId) {
+        const existingRequest = await prisma.quoteRequest.findUnique({
+          where: { id: winner.resourceId },
+          include: quoteRequestInclude,
+        });
+        if (existingRequest) return existingRequest;
+      }
+    }
+    throw err;
+  }
+
+  const qr = await prisma.quoteRequest.findUnique({ where: { id: createdId }, include: quoteRequestInclude });
+  if (!qr) throw new NotFoundError("Quote request not found.");
+
+  const owners = new Map(vendors.map((vendor) => [vendor.id, vendor.ownerUserId]));
+  for (const vendorId of input.vendorIds) {
+    const ownerUserId = owners.get(vendorId);
+    if (ownerUserId) {
+      await notify({ userId: ownerUserId, type: "quote_request.received", payload: { quoteRequestId: qr.id } });
     }
   }
 
   return qr;
+}
+
+export async function listVendorInquiries(userId: string, status?: string) {
+  return prisma.inquiry.findMany({
+    where: {
+      vendor: { ownerUserId: userId, deletedAt: null },
+      ...(status ? { status: status as never } : {}),
+    },
+    include: {
+      quoteRequest: { select: { id: true, title: true, message: true, customerUserId: true, createdAt: true } },
+      eventSession: {
+        select: {
+          id: true,
+          name: true,
+          startsAt: true,
+          endsAt: true,
+          venueText: true,
+          event: { select: { id: true, title: true } },
+        },
+      },
+      package: { select: { id: true, name: true, pricingMode: true } },
+      quotes: { include: { items: true }, orderBy: { createdAt: "desc" } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
 }
 
 export async function listQuoteRequests(userId: string) {
@@ -264,24 +367,34 @@ export async function submitQuote(userId: string, inquiryId: string, input: {
   if (!inquiry) throw new NotFoundError("Inquiry not found.");
   if (inquiry.vendor.ownerUserId !== userId) throw new ForbiddenError();
 
-  const quote = await prisma.quote.create({
-    data: {
-      inquiryId,
-      vendorId: inquiry.vendorId,
-      subtotalAmount: BigInt(input.subtotalAmount),
-      currency: input.currency ?? "PKR",
-      expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
-      terms: input.terms ?? null,
-      items: {
-        create: input.items.map((item) => ({
-          label: item.label,
-          quantity: item.quantity,
-          unitAmount: BigInt(item.unitAmount),
-          amount: BigInt(item.amount),
-        })),
+  const quote = await prisma.$transaction(async (tx) => {
+    const created = await tx.quote.create({
+      data: {
+        inquiryId,
+        vendorId: inquiry.vendorId,
+        subtotalAmount: BigInt(input.subtotalAmount),
+        currency: input.currency ?? "PKR",
+        expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+        terms: input.terms ?? null,
+        items: {
+          create: input.items.map((item) => ({
+            label: item.label,
+            quantity: item.quantity,
+            unitAmount: BigInt(item.unitAmount),
+            amount: BigInt(item.amount),
+          })),
+        },
       },
-    },
-    include: { items: true },
+      include: { items: true },
+    });
+
+    await tx.inquiry.update({ where: { id: inquiryId }, data: { status: "responded" } });
+    await tx.quoteRequestVendor.updateMany({
+      where: { quoteRequestId: inquiry.quoteRequestId, vendorId: inquiry.vendorId },
+      data: { status: "responded", respondedAt: new Date() },
+    });
+
+    return created;
   });
 
   // Notify customer

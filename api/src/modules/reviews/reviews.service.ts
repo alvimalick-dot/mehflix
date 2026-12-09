@@ -2,6 +2,7 @@ import { prisma } from "../../config/prisma";
 import { ConflictError, ForbiddenError, NotFoundError, UnprocessableError } from "../../lib/errors";
 import { notify } from "../../lib/notify";
 import { audit } from "../../lib/audit";
+import { recomputeVendorRanking } from "../vendors/ranking.service";
 
 function serializeReview(r: {
   id: string;
@@ -123,6 +124,7 @@ export async function moderateReview(
   });
 
   await recomputeVendorRating(review.vendorId);
+  await recomputeVendorRanking(review.vendorId);
   await audit(actorUserId, `review.${action}`, "review", reviewId);
 
   return serializeReview(updated);

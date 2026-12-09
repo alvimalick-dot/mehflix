@@ -4,6 +4,11 @@ import { randomUUID } from "node:crypto";
 import { PrismaClient, type Prisma } from "@prisma/client";
 import { ConflictError } from "../../src/lib/errors";
 import * as bookingService from "../../src/modules/bookings/booking.service";
+import * as subscriptionService from "../../src/modules/subscriptions/subscription.service";
+import * as adminService from "../../src/modules/admin/admin.service";
+import { recomputeVendorRanking } from "../../src/modules/vendors/ranking.service";
+import { expireStaleBookings, expireStaleQuotes } from "../../src/jobs/expiry";
+import { getPaymentProvider } from "../../src/lib/payments/provider";
 
 const enabled = process.env.RUN_DB_TESTS === "1";
 const reason = "set RUN_DB_TESTS=1 and start the local database to run exit-gate tests";
@@ -18,8 +23,11 @@ let eventAId: string;
 let eventBId: string;
 let sessionAId: string;
 let sessionBId: string;
+let sessionCId: string;
 let cityId: string;
 let categoryId: string;
+let quoteRequestId: string;
+let quoteId: string;
 
 const amount = 100000n;
 
@@ -76,8 +84,12 @@ before(async () => {
     const sessionB = await prisma.eventSession.create({
       data: { eventId: eventBId, startsAt: new Date("2030-01-01T09:00:00Z"), endsAt: new Date("2030-01-01T09:00:00Z") },
     });
+    const sessionC = await prisma.eventSession.create({
+      data: { eventId: eventAId, startsAt: new Date("2032-01-01T09:00:00Z"), endsAt: new Date("2032-01-01T12:00:00Z") },
+    });
     sessionAId = sessionA.id;
     sessionBId = sessionB.id;
+    sessionCId = sessionC.id;
   } catch (error) {
     setupFailure(error);
   }
@@ -87,13 +99,20 @@ after(async () => {
   if (!enabled || !prisma) return;
   try {
     await prisma.booking.deleteMany({ where: { vendorId } });
+    await prisma.quote.deleteMany({ where: { vendorId } });
+    await prisma.inquiry.deleteMany({ where: { vendorId } });
+    await prisma.quoteRequestVendor.deleteMany({ where: { vendorId } });
+    await prisma.quoteRequest.deleteMany({ where: { customerUserId: { in: [customerAId, customerBId] } } });
+    await prisma.idempotencyKey.deleteMany({ where: { userId: { in: [customerAId, customerBId, vendorOwnerId] } } });
+    await prisma.vendorSubscription.deleteMany({ where: { vendorId } });
+    await prisma.subscriptionPlan.deleteMany({ where: { code: { startsWith: `e2e-plan-${tag}` } } });
     await prisma.notification.deleteMany({
       where: { userId: { in: [customerAId, customerBId, vendorOwnerId] } },
     });
     await prisma.auditLog.deleteMany({
       where: { actorUserId: { in: [customerAId, customerBId, vendorOwnerId] } },
     });
-    await prisma.eventSession.deleteMany({ where: { id: { in: [sessionAId, sessionBId] } } });
+    await prisma.eventSession.deleteMany({ where: { id: { in: [sessionAId, sessionBId, sessionCId] } } });
     await prisma.event.deleteMany({ where: { id: { in: [eventAId, eventBId] } } });
     await prisma.vendor.deleteMany({ where: { id: vendorId } });
     await prisma.user.deleteMany({ where: { id: { in: [customerAId, customerBId, vendorOwnerId] } } });
@@ -408,5 +427,168 @@ describe("exit gate: privilege escalation blocked", { skip: !enabled ? reason : 
     });
     const vendor = await prisma.vendor.findUnique({ where: { id: vendorId }, select: { description: true } });
     assert.equal(vendor?.description, "owner-edited");
+  });
+});
+
+describe("exit gate: quote request → inquiry → quote → booking", { skip: !enabled ? reason : false }, () => {
+  test("fan-out creates one inquiry per vendor and replays idempotently", async () => {
+    const key = `qr-${tag}-${randomUUID()}`;
+    const input = {
+      eventSessionId: sessionCId,
+      title: "Stage decor",
+      message: "Looking for a full stage setup for the event",
+      vendorIds: [vendorId],
+      idempotencyKey: key,
+    };
+
+    const first = await bookingService.createQuoteRequest(customerAId, input);
+    quoteRequestId = first.id;
+    assert.equal(first.inquiries.length, 1);
+    assert.equal(first.inquiries[0].vendorId, vendorId);
+
+    const replay = await bookingService.createQuoteRequest(customerAId, input);
+    assert.equal(replay.id, first.id, "same idempotency key must return the same request");
+    assert.equal(await prisma.inquiry.count({ where: { quoteRequestId: first.id } }), 1);
+
+    const inbox = await bookingService.listVendorInquiries(vendorOwnerId);
+    assert.ok(inbox.some((inquiry) => inquiry.quoteRequestId === first.id));
+  });
+
+  test("submitting a quote marks the inquiry and invitation responded", async () => {
+    const inquiry = await prisma.inquiry.findFirstOrThrow({ where: { quoteRequestId } });
+    const quote = await bookingService.submitQuote(vendorOwnerId, inquiry.id, {
+      subtotalAmount: 150000,
+      items: [{ label: "Stage setup", quantity: 1, unitAmount: 150000, amount: 150000 }],
+    });
+    quoteId = quote.id;
+
+    const updatedInquiry = await prisma.inquiry.findUniqueOrThrow({ where: { id: inquiry.id } });
+    assert.equal(updatedInquiry.status, "responded");
+    const invitation = await prisma.quoteRequestVendor.findFirst({ where: { quoteRequestId, vendorId } });
+    assert.equal(invitation?.status, "responded");
+  });
+
+  test("accepting the quote creates a requested booking", async () => {
+    const booking = await bookingService.acceptQuote(customerAId, quoteId);
+    assert.equal(booking.status, "requested");
+    const persisted = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
+    assert.equal(persisted.vendorId, vendorId);
+    assert.equal(persisted.quoteId, quoteId);
+  });
+});
+
+describe("exit gate: expiry jobs", { skip: !enabled ? reason : false }, () => {
+  test("stale requested bookings and expired quotes are swept", async () => {
+    const stale = await createBooking({
+      customerUserId: customerAId,
+      eventSessionId: sessionBId,
+      startAt: "2033-01-01T09:00:00Z",
+      endAt: "2033-01-01T10:00:00Z",
+    });
+    await prisma.booking.update({
+      where: { id: stale.id },
+      data: { createdAt: new Date(Date.now() - 100 * 3_600_000) },
+    });
+
+    const expiredBookings = await expireStaleBookings(new Date(), 48);
+    assert.ok(expiredBookings >= 1, "at least the seeded stale booking should expire");
+    const staleRow = await prisma.booking.findUniqueOrThrow({ where: { id: stale.id } });
+    assert.equal(staleRow.status, "expired");
+
+    const inquiry = await prisma.inquiry.create({
+      data: { quoteRequestId, eventSessionId: sessionCId, vendorId, message: "expiry probe" },
+    });
+    const quote = await prisma.quote.create({
+      data: {
+        inquiryId: inquiry.id,
+        vendorId,
+        subtotalAmount: 1000n,
+        currency: "PKR",
+        status: "sent",
+        expiresAt: new Date(Date.now() - 60_000),
+      },
+    });
+
+    const expiredQuotes = await expireStaleQuotes();
+    assert.ok(expiredQuotes >= 1, "the stale sent quote should expire");
+    const quoteRow = await prisma.quote.findUniqueOrThrow({ where: { id: quote.id } });
+    assert.equal(quoteRow.status, "expired");
+  });
+});
+
+describe("exit gate: vendor subscriptions", { skip: !enabled ? reason : false }, () => {
+  test("lists, subscribes, exposes the current plan, and cancels", async () => {
+    const planCode = `e2e-plan-${tag}`;
+    await subscriptionService.upsertPlan(vendorOwnerId, {
+      code: planCode,
+      name: `E2E Featured ${tag}`,
+      priceAmount: 1000,
+      entitlements: { featured: true },
+    });
+
+    const plans = await subscriptionService.listPlans();
+    assert.ok(plans.some((plan) => plan.code === planCode));
+
+    const subscribed = await subscriptionService.subscribeVendor(vendorOwnerId, { planCode, months: 2 });
+    assert.equal(subscribed.status, "active");
+    assert.equal(subscribed.plan.code, planCode);
+
+    const me = await subscriptionService.getMySubscription(vendorOwnerId);
+    assert.equal(me.subscription?.id, subscribed.id);
+
+    const all = await subscriptionService.listAllSubscriptions({ page: 1, pageSize: 20, status: "active" });
+    assert.ok(all.data.some((row) => row.id === subscribed.id));
+
+    const cancelled = await subscriptionService.cancelMySubscription(vendorOwnerId);
+    assert.equal(cancelled.status, "cancelled");
+  });
+});
+
+describe("exit gate: vendor ranking signals", { skip: !enabled ? reason : false }, () => {
+  test("completed bookings and a featured subscription raise the score", async () => {
+    const baseline = await recomputeVendorRanking(vendorId);
+
+    await createBooking({
+      customerUserId: customerAId,
+      eventSessionId: sessionAId,
+      startAt: "2033-02-01T10:00:00Z",
+      endAt: "2033-02-01T11:00:00Z",
+      status: "completed",
+    });
+    const afterBooking = await recomputeVendorRanking(vendorId);
+    assert.ok(afterBooking > baseline, "a completed booking must raise the score");
+
+    const planCode = `e2e-plan-${tag}`;
+    await subscriptionService.upsertPlan(vendorOwnerId, {
+      code: planCode,
+      name: `E2E Featured ${tag}`,
+      priceAmount: 1000,
+      entitlements: { featured: true },
+    });
+    const subscribed = await subscriptionService.subscribeVendor(vendorOwnerId, { planCode });
+    assert.equal(subscribed.isFeatured, true);
+
+    const afterFeatured = await recomputeVendorRanking(vendorId);
+    assert.ok(afterFeatured > afterBooking + 500, "featured placement must add a large boost");
+  });
+});
+
+describe("exit gate: marketplace analytics", { skip: !enabled ? reason : false }, () => {
+  test("aggregates users, bookings, payments, and subscription counts", async () => {
+    const analytics = await adminService.getMarketplaceAnalytics();
+    assert.ok(analytics.users.total >= 3);
+    assert.equal(typeof analytics.bookings.byStatus, "object");
+    assert.ok(Number(analytics.payments.grossPaid) >= 0);
+    assert.ok(Number(analytics.subscriptions.active) >= 0);
+  });
+});
+
+describe("exit gate: payment provider seam", { skip: !enabled ? reason : false }, () => {
+  test("the stub provider returns a deterministic succeeded charge", async () => {
+    const provider = getPaymentProvider();
+    assert.equal(provider.name, "stub");
+    const charge = await provider.charge({ bookingId: "booking-x", amount: 100n, currency: "PKR", kind: "deposit" });
+    assert.equal(charge.status, "succeeded");
+    assert.ok(charge.providerRef.startsWith("stub_booking-x_"));
   });
 });

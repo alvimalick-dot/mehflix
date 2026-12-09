@@ -23,6 +23,8 @@ const createBookingBody = z.object({
   idempotencyKey: z.string().max(128).optional(),
 });
 
+// Static paths must be declared before "/:bookingId" so they are not captured
+// by the id route and rejected as invalid UUIDs.
 router.get("/", validateQuery(z.object({ role: z.enum(["customer", "vendor"]).default("customer") })), asyncHandler(async (req, res) => {
   const q = req.query as { role: "customer" | "vendor" };
   res.json(await svc.listBookings(req.auth!.userId, q.role));
@@ -32,15 +34,7 @@ router.post("/", validateBody(createBookingBody), asyncHandler(async (req, res) 
   res.status(201).json(await svc.createBooking(req.auth!.userId, req.body));
 }));
 
-router.get("/:bookingId", validateParams(bookingIdParam), asyncHandler(async (req, res) => {
-  res.json(await svc.getBooking(req.auth!.userId, req.params.bookingId));
-}));
-
-router.post("/:bookingId/transition", validateParams(bookingIdParam), validateBody(z.object({ status: z.string(), reason: z.string().optional() })), asyncHandler(async (req, res) => {
-  res.json(await svc.transitionBooking(req.auth!.userId, req.params.bookingId, req.body.status, req.body.reason));
-}));
-
-// Quote requests
+// Quote requests (customer side)
 router.get("/quote-requests", asyncHandler(async (req, res) => {
   res.json(await svc.listQuoteRequests(req.auth!.userId));
 }));
@@ -53,6 +47,14 @@ router.post("/quote-requests", validateBody(z.object({
   idempotencyKey: z.string().max(128).optional(),
 })), asyncHandler(async (req, res) => {
   res.status(201).json(await svc.createQuoteRequest(req.auth!.userId, req.body));
+}));
+
+// Inquiries (vendor side)
+router.get("/inquiries", validateQuery(z.object({
+  status: z.enum(["open", "responded", "closed", "expired"]).optional(),
+})), asyncHandler(async (req, res) => {
+  const q = req.query as { status?: string };
+  res.json(await svc.listVendorInquiries(req.auth!.userId, q.status));
 }));
 
 // Quotes
@@ -73,6 +75,18 @@ router.post("/inquiries/:inquiryId/quotes", validateParams(z.object({ inquiryId:
 
 router.post("/quotes/:quoteId/accept", validateParams(z.object({ quoteId: uuidSchema })), asyncHandler(async (req, res) => {
   res.json(await svc.acceptQuote(req.auth!.userId, req.params.quoteId));
+}));
+
+// Booking by id
+router.get("/:bookingId", validateParams(bookingIdParam), asyncHandler(async (req, res) => {
+  res.json(await svc.getBooking(req.auth!.userId, req.params.bookingId));
+}));
+
+router.post("/:bookingId/transition", validateParams(bookingIdParam), validateBody(z.object({
+  status: z.string(),
+  reason: z.string().max(2000).optional(),
+})), asyncHandler(async (req, res) => {
+  res.json(await svc.transitionBooking(req.auth!.userId, req.params.bookingId, req.body.status, req.body.reason));
 }));
 
 export default router;

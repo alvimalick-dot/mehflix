@@ -8,6 +8,7 @@ import { vendorQueueQuerySchema, vendorReviewSchema, vendorSuspensionSchema } fr
 import * as svc from "./admin.service";
 import * as reviews from "../reviews/reviews.service";
 import * as disputes from "../disputes/disputes.service";
+import * as subscriptions from "../subscriptions/subscription.service";
 
 const router = Router();
 router.use(authenticate, requireRole("reviewer", "super_admin"));
@@ -67,6 +68,11 @@ router.patch("/disputes/:disputeId", validateParams(z.object({ disputeId: uuidSc
   res.json(await disputes.updateDispute(req.auth!.userId, req.params.disputeId, req.body));
 }));
 
+// Analytics — reviewer or super_admin
+router.get("/analytics", asyncHandler(async (_req, res) => {
+  res.json(await svc.getMarketplaceAnalytics());
+}));
+
 // Config — super_admin only below
 router.use(requireRole("super_admin"));
 
@@ -92,6 +98,28 @@ router.get("/settings", asyncHandler(async (_req, res) => {
 
 router.patch("/settings/:key", validateParams(z.object({ key: z.string() })), validateBody(z.object({ value: z.unknown() })), asyncHandler(async (req, res) => {
   res.json(await svc.updatePlatformSetting(req.auth!.userId, req.params.key, req.body.value));
+}));
+
+// Subscriptions / plans
+router.get("/subscription-plans", asyncHandler(async (_req, res) => {
+  res.json(await subscriptions.listAllPlans());
+}));
+
+router.post("/subscription-plans", validateBody(z.object({
+  code: z.string().trim().min(1).max(64),
+  name: z.string().trim().min(1).max(120),
+  priceAmount: z.number().int().nonnegative(),
+  currency: z.string().length(3).optional(),
+  entitlements: z.unknown().optional(),
+  isActive: z.boolean().optional(),
+})), asyncHandler(async (req, res) => {
+  res.json(await subscriptions.upsertPlan(req.auth!.userId, req.body));
+}));
+
+router.get("/subscriptions", validateQuery(paginationSchema.extend({
+  status: z.enum(["active", "past_due", "cancelled", "expired"]).optional(),
+})), asyncHandler(async (req, res) => {
+  res.json(await subscriptions.listAllSubscriptions(req.query as never));
 }));
 
 export default router;

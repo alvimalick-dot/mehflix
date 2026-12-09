@@ -16,6 +16,9 @@ const schema = z.object({
   RESEND_FROM: z.string().default("Mehflix <noreply@mehflix.pk>"),
   WHATSAPP_LINK_BASE: z.string().default("https://wa.me"),
   SENTRY_DSN: z.string().optional(),
+  PAYMENT_PROVIDER: z.string().default("stub"),
+  JOBS_ENABLED: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
+  JOBS_INTERVAL_MINUTES: z.coerce.number().int().positive().default(15),
 });
 
 const parsed = schema.safeParse(process.env);
