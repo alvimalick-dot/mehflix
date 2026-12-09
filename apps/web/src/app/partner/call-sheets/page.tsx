@@ -1,18 +1,16 @@
-import type { Metadata } from "next";
-import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
+import { EmptyState, PageHeader } from "@/components/ui";
 
-export const metadata: Metadata = { title: "Call sheets" };
+export const metadata = { title: "Call sheets · Partner workspace · MEHFLIX" };
 
-/** Call sheets have no API yet, so there is nothing real to list. */
 export default function PartnerCallSheetsPage() {
   return (
-    <div>
-      <PageHeader crumbs={[{ label: "Dashboard", href: "/partner" }, { label: "Call sheets" }]} title="Call sheets" />
-      <EmptyState
-        title="No call sheets yet"
-        body="Call sheets for your booked events are coming soon. Your bookings list every confirmed date."
-        action={<ButtonLink href="/partner/bookings">View bookings</ButtonLink>}
+    <>
+      <PageHeader
+        crumbs={[{ label: "Dashboard", href: "/partner" }, { label: "Call sheets" }]}
+        title="Call sheets"
+        subtitle="Event-day information is shared by your Mehflix event manager."
       />
-    </div>
+      <EmptyState title="No call sheets available" body="A call sheet will appear here when the Mehflix team publishes one for a booking." />
+    </>
   );
 }

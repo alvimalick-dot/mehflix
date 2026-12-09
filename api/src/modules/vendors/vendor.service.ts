@@ -89,36 +89,60 @@ export async function getMyVendor(userId: string) {
 }
 
 export async function getMyEarnings(userId: string) {
-  const vendor = await prisma.vendor.findFirst({
+  const vendors = await prisma.vendor.findMany({
     where: { ownerUserId: userId, deletedAt: null },
     select: { id: true },
   });
-  if (!vendor) throw new NotFoundError("Vendor profile not found.");
+  if (vendors.length === 0) throw new NotFoundError("Vendor profile not found.");
+  const vendorIds = vendors.map((vendor) => vendor.id);
 
-  const [paid, refunded, completedBookings] = await Promise.all([
+  const [paid, refunded, completedBookings, managedBookings] = await Promise.all([
     prisma.payment.aggregate({
-      where: { booking: { vendorId: vendor.id }, status: "succeeded" },
+      where: { booking: { vendorId: { in: vendorIds }, planItemId: null }, status: "succeeded" },
       _sum: { amount: true },
       _count: { _all: true },
     }),
     prisma.refund.aggregate({
-      where: { booking: { vendorId: vendor.id }, status: "succeeded" },
+      where: { booking: { vendorId: { in: vendorIds }, planItemId: null }, status: "succeeded" },
       _sum: { amount: true },
     }),
-    prisma.booking.count({ where: { vendorId: vendor.id, status: "completed", deletedAt: null } }),
+    prisma.booking.count({ where: { vendorId: { in: vendorIds }, status: "completed", deletedAt: null } }),
+    prisma.booking.findMany({
+      where: {
+        vendorId: { in: vendorIds },
+        planItemId: { not: null },
+        status: { in: ["completed", "paid"] },
+        deletedAt: null,
+      },
+      select: {
+        status: true,
+        planItem: { select: { cost: { select: { vendorCostMinor: true } } } },
+      },
+    }),
   ]);
 
   const grossPaid = paid._sum.amount ?? 0n;
   const totalRefunded = refunded._sum.amount ?? 0n;
+  const managedOwed = managedBookings
+    .filter((booking) => booking.status === "completed")
+    .reduce((sum, booking) => sum + (booking.planItem?.cost?.vendorCostMinor ?? 0n), 0n);
+  const managedUpcoming = managedBookings
+    .filter((booking) => booking.status === "paid")
+    .reduce((sum, booking) => sum + (booking.planItem?.cost?.vendorCostMinor ?? 0n), 0n);
 
   return {
-    vendorId: vendor.id,
+    vendorId: vendorIds[0],
+    vendorIds,
     currency: "PKR",
     grossPaid: grossPaid.toString(),
     refunded: totalRefunded.toString(),
     netPaid: (grossPaid - totalRefunded).toString(),
     paymentCount: paid._count._all,
     completedBookings,
+    managedOwedMinor: managedOwed.toString(),
+    managedUpcomingMinor: managedUpcoming.toString(),
+    managedOwedBookings: managedBookings.filter((booking) => booking.status === "completed").length,
+    managedUpcomingBookings: managedBookings.filter((booking) => booking.status === "paid").length,
   };
 }
 

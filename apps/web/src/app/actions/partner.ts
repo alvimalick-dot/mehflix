@@ -8,7 +8,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { api, ApiError, describeApiError } from "@/lib/api/client";
 import { pick } from "@/lib/api/load";
-import type { DayRange } from "@/lib/types/partner";
+
+type DayRange = { id: string; from: string; to: string; label: string };
 
 export type PartnerState = { error?: string; info?: string };
 
@@ -39,7 +40,10 @@ function toE164(raw: string): string {
 }
 
 /** Rupees typed as "180,000" → paisa. */
-const toMinor = (rupees: string) => (Number(rupees.replace(/[^\d.]/g, "")) || 0) * 100;
+const toMinor = (rupees: string) => {
+  const parsed = Number(rupees.replace(/,/g, "").trim());
+  return Number.isFinite(parsed) ? Math.round(parsed * 100) : Number.NaN;
+};
 
 /**
  * Some API write endpoints return raw Prisma rows containing BigInt money fields; Express can't
@@ -59,7 +63,7 @@ async function send<T = unknown>(path: string, method: "POST" | "PATCH" | "DELET
 const refreshPartner = () => revalidatePath("/partner", "layout");
 
 function badId(id: string | null | undefined): PartnerState | null {
-  return id && UUID.test(id) ? null : { error: "That record could not be found. Refresh the page and try again." };
+  return id && UUID.test(id) ? null : { error: "This item could not be found." };
 }
 
 /* ------------------------------------------------------------------ */
@@ -142,8 +146,8 @@ export async function requestDocumentUpload(
   vendorId: string,
   input: { kind: string; mime: string; sizeBytes: number },
 ): Promise<PartnerState & { uploadUrl?: string; docId?: string }> {
-  const bad = badId(vendorId);
-  if (bad) return bad;
+  const demo = badId(vendorId);
+  if (demo) return demo;
   if (!DOC_KINDS.includes(input.kind as (typeof DOC_KINDS)[number])) return { error: "Unknown document type." };
   if (!DOC_MIMES.includes(input.mime)) return { error: "Upload a PDF, JPG, PNG or WebP file." };
   if (!(input.sizeBytes > 0 && input.sizeBytes <= DOC_MAX_BYTES)) return { error: "Files must be 10 MB or smaller." };
@@ -162,8 +166,8 @@ export async function requestDocumentUpload(
 }
 
 export async function submitForVerification(vendorId: string): Promise<PartnerState> {
-  const bad = badId(vendorId);
-  if (bad) return bad;
+  const demo = badId(vendorId);
+  if (demo) return demo;
   try {
     await send(`/api/vendors/${vendorId}/submit`, "POST");
   } catch (err) {
@@ -179,8 +183,8 @@ export async function submitForVerification(vendorId: string): Promise<PartnerSt
 
 export async function updateListing(_prev: PartnerState, form: FormData): Promise<PartnerState> {
   const vendorId = field(form, "vendorId");
-  const bad = badId(vendorId);
-  if (bad) return bad;
+  const demo = badId(vendorId);
+  if (demo) return demo;
   const businessName = field(form, "displayName");
   if (businessName.length < 2) return { error: "Enter a display name." };
   try {
@@ -190,7 +194,11 @@ export async function updateListing(_prev: PartnerState, form: FormData): Promis
     await send(`/api/vendors/${vendorId}`, "PATCH", {
       businessName,
       description: field(form, "description") || null,
-      fields: { ...stored, serviceCities: field(form, "cities") || undefined },
+      fields: {
+        ...stored,
+        serviceCities: field(form, "cities") || undefined,
+        offers: field(form, "offers") || undefined,
+      },
     });
   } catch (err) {
     return { error: describeApiError(err) };
@@ -201,17 +209,33 @@ export async function updateListing(_prev: PartnerState, form: FormData): Promis
 
 export async function savePackage(_prev: PartnerState, form: FormData): Promise<PartnerState> {
   const vendorId = field(form, "vendorId");
-  const bad = badId(vendorId);
-  if (bad) return bad;
+  const demo = badId(vendorId);
+  if (demo) return demo;
   const packageId = field(form, "packageId");
   const name = field(form, "package");
   if (name.length < 2) return { error: "Enter a package name." };
-  const priceAmount = toMinor(field(form, "basePrice"));
+  const pricingMode = field(form, "pricingMode");
+  if (!["fixed", "starting_from", "range", "on_request"].includes(pricingMode)) {
+    return { error: "Choose an available pricing mode for this category." };
+  }
+  const rawMin = field(form, "priceMin");
+  const rawMax = field(form, "priceMax");
+  if (pricingMode !== "on_request" && !rawMin) return { error: "Enter a package price." };
+  if (pricingMode === "range" && !rawMax) return { error: "Enter the maximum package price." };
+  const priceAmount = toMinor(rawMin);
+  const priceMaxAmount = toMinor(rawMax);
+  if (pricingMode !== "on_request" && !Number.isSafeInteger(priceAmount)) return { error: "Enter a valid minimum price." };
+  if (pricingMode === "range" && !Number.isSafeInteger(priceMaxAmount)) return { error: "Enter a valid maximum price." };
+  const priceUnit = field(form, "priceUnit") || "per_event";
+  if (!["per_event", "per_head", "per_dish", "per_day"].includes(priceUnit)) return { error: "Choose a valid price unit." };
+  if (pricingMode === "range" && priceAmount > priceMaxAmount) return { error: "The maximum price must be at least the minimum." };
   const body = {
     name,
     description: field(form, "included") || undefined,
-    pricingMode: priceAmount > 0 ? ("fixed" as const) : ("quote" as const),
-    ...(priceAmount > 0 && { priceAmount }),
+    pricingMode,
+    ...(pricingMode !== "on_request" && { priceAmount }),
+    ...(pricingMode === "range" && { priceMaxAmount }),
+    ...(pricingMode !== "on_request" && { priceUnit }),
   };
   try {
     if (packageId && UUID.test(packageId)) await send(`/api/vendors/${vendorId}/packages/${packageId}`, "PATCH", body);
@@ -226,8 +250,8 @@ export async function savePackage(_prev: PartnerState, form: FormData): Promise<
 export async function deletePackage(_prev: PartnerState, form: FormData): Promise<PartnerState> {
   const vendorId = field(form, "vendorId");
   const packageId = field(form, "packageId");
-  const bad = badId(vendorId) ?? badId(packageId);
-  if (bad) return bad;
+  const demo = badId(vendorId) ?? badId(packageId);
+  if (demo) return demo;
   try {
     await send(`/api/vendors/${vendorId}/packages/${packageId}`, "DELETE");
   } catch (err) {
@@ -238,8 +262,8 @@ export async function deletePackage(_prev: PartnerState, form: FormData): Promis
 }
 
 export async function requestMediaUpload(vendorId: string, mime: string): Promise<PartnerState & { uploadUrl?: string; path?: string }> {
-  const bad = badId(vendorId);
-  if (bad) return bad;
+  const demo = badId(vendorId);
+  if (demo) return demo;
   if (!MEDIA_MIMES.includes(mime)) return { error: "Upload JPG, PNG or WebP photos, or an MP4 video." };
   try {
     const res = await api<Raw>(`/api/vendors/${vendorId}/media/upload-url`, { method: "POST", auth: "required", body: { mime } });
@@ -254,8 +278,8 @@ export async function requestMediaUpload(vendorId: string, mime: string): Promis
 
 /** Register a file the browser already uploaded to its signed URL. */
 export async function registerMedia(vendorId: string, storagePath: string, kind: "gallery" | "cover" | "video"): Promise<PartnerState> {
-  const bad = badId(vendorId);
-  if (bad) return bad;
+  const demo = badId(vendorId);
+  if (demo) return demo;
   if (!storagePath.startsWith(`${vendorId}/`)) return { error: "That upload doesn’t belong to this listing." };
   try {
     await send(`/api/vendors/${vendorId}/media`, "POST", { storagePath, kind });
@@ -267,8 +291,8 @@ export async function registerMedia(vendorId: string, storagePath: string, kind:
 }
 
 export async function removeMedia(vendorId: string, mediaId: string): Promise<PartnerState> {
-  const bad = badId(vendorId) ?? badId(mediaId);
-  if (bad) return bad;
+  const demo = badId(vendorId) ?? badId(mediaId);
+  if (demo) return demo;
   try {
     await send(`/api/vendors/${vendorId}/media/${mediaId}`, "DELETE");
   } catch (err) {
@@ -284,8 +308,8 @@ export async function removeMedia(vendorId: string, mediaId: string): Promise<Pa
 
 /** Block whole days (Pakistan time), inclusive. */
 export async function addBlackout(vendorId: string, from: string, to: string, note: string): Promise<PartnerState & { block?: DayRange }> {
-  const bad = badId(vendorId);
-  if (bad) return bad;
+  const demo = badId(vendorId);
+  if (demo) return demo;
   if (!DAY.test(from) || !DAY.test(to)) return { error: "Choose valid dates." };
   const [a, b] = from <= to ? [from, to] : [to, from];
   const startAt = new Date(`${a}T00:00:00+05:00`);
@@ -307,8 +331,8 @@ export async function addBlackout(vendorId: string, from: string, to: string, no
 }
 
 export async function removeAvailability(vendorId: string, availId: string): Promise<PartnerState> {
-  const bad = badId(vendorId) ?? badId(availId);
-  if (bad) return bad;
+  const demo = badId(vendorId) ?? badId(availId);
+  if (demo) return demo;
   try {
     await send(`/api/vendors/${vendorId}/availability/${availId}`, "DELETE");
   } catch (err) {
@@ -318,77 +342,32 @@ export async function removeAvailability(vendorId: string, availId: string): Pro
   return {};
 }
 
-/* ------------------------------------------------------------------ */
-/* Bookings                                                            */
-/* ------------------------------------------------------------------ */
-
-const VENDOR_TRANSITIONS = ["accepted", "rejected", "completed", "cancelled"];
-
-export async function changeBookingStatus(_prev: PartnerState, form: FormData): Promise<PartnerState> {
-  const bookingId = field(form, "bookingId");
-  const status = field(form, "status");
-  if (!VENDOR_TRANSITIONS.includes(status)) return { error: "Unknown booking action." };
-  const bad = badId(bookingId);
-  if (bad) return bad;
-  try {
-    await send(`/api/bookings/${bookingId}/transition`, "POST", { status, reason: field(form, "reason") || undefined });
-  } catch (err) {
-    return { error: describeApiError(err) };
+export async function respondToManagedRequest(_prev: PartnerState, form: FormData): Promise<PartnerState> {
+  const itemId = field(form, "itemId");
+  if (!UUID.test(itemId)) return { error: "This request could not be found." };
+  const available = field(form, "available");
+  if (available !== "true" && available !== "false") return { error: "Choose whether you are available." };
+  const rawPrice = field(form, "price");
+  const price = rawPrice ? Number(rawPrice.replace(/,/g, "").trim()) : undefined;
+  if (available === "false" && price !== undefined) return { error: "Leave the price blank when you are not available." };
+  if (price !== undefined && (!Number.isFinite(price) || price < 0 || price > Number.MAX_SAFE_INTEGER / 100)) {
+    return { error: "Enter a valid vendor cost." };
   }
-  refreshPartner();
-  const done: Record<string, string> = {
-    accepted: "Booking accepted. The client can now pay the protected advance.",
-    rejected: "Booking declined.",
-    completed: "Marked completed. The client can now leave a review.",
-    cancelled: "Booking cancelled.",
-  };
-  return { info: done[status] };
-}
-
-/* ------------------------------------------------------------------ */
-/* Quotes                                                              */
-/* ------------------------------------------------------------------ */
-
-export type QuoteInput = {
-  lines: { label: string; amount: number }[];
-  inclusions: string;
-  validUntil: string;
-  advancePct: number;
-  terms: string;
-};
-
-/** POST /api/bookings/inquiries/:inquiryId/quotes. */
-export async function sendQuote(requestId: string, input: QuoteInput): Promise<PartnerState> {
-  const lines = input.lines.filter((l) => l.amount > 0);
-  if (lines.length === 0) return { error: "Add at least one line item with an amount." };
-  if (!UUID.test(requestId)) return { error: "That request could not be found." };
-
-  const items = lines.map((l, i) => {
-    const minor = Math.round(l.amount) * 100;
-    return { label: l.label.trim() || `Item ${i + 1}`, quantity: 1, unitAmount: minor, amount: minor };
-  });
-  const expires = Date.parse(input.validUntil);
-  const terms = [
-    input.inclusions && `Includes: ${input.inclusions}`,
-    `Protected advance: ${Math.min(100, Math.max(0, Math.round(input.advancePct)))}%`,
-    input.terms,
-  ]
-    .filter(Boolean)
-    .join(". ")
-    .slice(0, 2000);
   try {
-    await send(`/api/bookings/inquiries/${requestId}/quotes`, "POST", {
-      subtotalAmount: items.reduce((n, i) => n + i.amount, 0),
-      currency: "PKR",
-      ...(Number.isFinite(expires) && expires > Date.now() && { expiresAt: new Date(expires).toISOString() }),
-      terms,
-      items,
+    await api(`/api/vendor/requests/${itemId}/respond`, {
+      method: "POST",
+      auth: "required",
+      body: {
+        available: available === "true",
+        ...(price === undefined ? {} : { priceMinor: Math.round(price * 100) }),
+        ...(field(form, "note") ? { note: field(form, "note") } : {}),
+      },
     });
   } catch (err) {
     return { error: describeApiError(err) };
   }
-  refreshPartner();
-  return {};
+  revalidatePath("/partner", "layout");
+  return { info: "Your response was sent to the Mehflix team." };
 }
 
 /* ------------------------------------------------------------------ */

@@ -1,23 +1,19 @@
-import { redirect } from "next/navigation";
-import { PageHeader } from "@/components/ui";
-import { LoadError } from "@/components/ui/load-error";
+import { EmptyState } from "@/components/ui";
+import { LoadError } from "@/components/partner/load-error";
 import { Availability } from "@/components/partner/availability";
-import { loadOrError } from "@/lib/api/load";
-import { getCalendar } from "@/lib/api/partner";
+import { getVendorCalendar, loadOrError } from "@/lib/api/vendor-portal";
 
 export const metadata = { title: "Availability · Partner workspace · MEHFLIX" };
 
 export default async function CalendarPage() {
-  const loaded = await loadOrError(getCalendar, { signInNext: "/partner/calendar" });
-  if (!loaded.ok) {
-    return (
-      <>
-        <PageHeader crumbs={[{ label: "Availability" }, { label: "Partner" }]} title="Availability" />
-        <LoadError message={loaded.message} retryHref="/partner/calendar" />
-      </>
-    );
-  }
-  if (!loaded.data) redirect("/partner/onboarding");
-  const c = loaded.data;
-  return <Availability vendorId={c.vendorId} start={c.start} booked={c.booked} blocked={c.blocked} />;
+  const result = await loadOrError(getVendorCalendar);
+  if (!result.ok) return <LoadError message={result.error} />;
+  return (
+    <>
+      <Availability live vendorId={result.data.vendorId} start={result.data.start} booked={result.data.booked} blocked={result.data.blocked} />
+      {result.data.booked.length === 0 && result.data.blocked.length === 0 && (
+        <EmptyState className="mt-5" title="Calendar is clear" body="Mark the dates you are unavailable. Mehflix bookings will appear automatically." />
+      )}
+    </>
+  );
 }

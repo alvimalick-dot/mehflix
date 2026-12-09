@@ -30,8 +30,7 @@ type Option = { slug: string; name: string };
  * Desktop shows every section at once (two panels); phones walk through
  * three steps. The step is mirrored in ?step=N so it can be linked to.
  *
- * Submitting saves the vendor draft, uploads picked files straight to signed storage URLs,
- * then submits the application.
+ * Submitting saves the vendor draft, uploads files to signed storage URLs, then submits the application.
  */
 export function OnboardingForm({
   initialStep,

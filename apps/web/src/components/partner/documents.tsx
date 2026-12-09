@@ -60,7 +60,7 @@ export function DocumentUploader({
     }
     setError(null);
     const name = list.length > 1 ? `${list.length} photos` : list[0]!.name;
-    // The file is uploaded on submit, so show it as ready (0 %) until then.
+    // Live: the file is uploaded on submit, so show it as ready (0 %) until then.
     setDocs((d) => ({ ...d, [id]: { file: name, progress: 0 } }));
     const next = { ...pending, [id]: list };
     setPending(next);

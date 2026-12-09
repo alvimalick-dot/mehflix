@@ -22,6 +22,7 @@ import paymentRoutes from "./modules/payments/payments.routes";
 import disputeRoutes from "./modules/disputes/disputes.routes";
 import configRoutes from "./modules/config/config.routes";
 import subscriptionRoutes from "./modules/subscriptions/subscription.routes";
+import vendorRequestRoutes from "./modules/vendor-requests/vendor-request.routes";
 
 export function createApp(): Express {
   const app = express();
@@ -42,6 +43,7 @@ export function createApp(): Express {
 
   app.use("/api/auth", authLimiter, authRoutes);
   app.use("/api/vendors", vendorRoutes);
+  app.use("/api/vendor", vendorRequestRoutes);
   app.use("/api/events", eventRoutes);
   app.use("/api/bookings", bookingRoutes);
   app.use("/api/notifications", notificationRoutes);
