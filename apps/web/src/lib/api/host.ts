@@ -8,15 +8,22 @@
 import type { RunStatus, Tier } from "@/components/ui";
 import type { RunLine } from "@/components/ui/production";
 import { pkr } from "@/lib/cn";
-import { eventById, hostEvents } from "@/lib/mock";
-import type { HostEvent } from "@/lib/types/host";
-import { draftEvents, extrasFor, pastEvents, upcomingEvents } from "@/lib/mock-host";
-import type { EventExtras, EventSummary, LineVendor } from "@/lib/types/host";
-import { bookingById } from "@/lib/mock-host-bookings";
-import type { Booking, BookingStage, HostQuote, Notice, QuoteRequest, QuoteRevision, Thread } from "@/lib/types/host";
+import type {
+  Booking,
+  BookingStage,
+  EventExtras,
+  EventSummary,
+  HostEvent,
+  HostQuote,
+  LineVendor,
+  Notice,
+  QuoteRequest,
+  QuoteRevision,
+  Thread,
+} from "@/lib/types/host";
 import { api, ApiError } from "./client";
 import { callTime, dateRange, dayLabel, isUuid, isoDay, longDate, messageTime, relativeTime, shortDate } from "./host-format";
-import { load, listOf, pick, rupees, type Loaded } from "./load";
+import { listOf, loadOrError, pick, rupees, type LoadResult } from "./load";
 import { getVendor, searchVendors } from "./marketplace";
 import { getSessionUser } from "./session";
 
@@ -40,16 +47,12 @@ async function optional<T>(label: string, fn: () => Promise<T>, fallback: T): Pr
 }
 
 /**
- * Detail pages: API record for UUIDs; the demo record for readable demo ids (or when the API
- * says the id doesn't exist); `null` → the page calls `notFound()`.
+ * Detail pages: the API record, or `null` when the id isn't a UUID or the API says it doesn't exist
+ * (the page then calls `notFound()`). Other failures come back as `{ ok: false }`.
  */
-export async function loadDetail<T>(id: string, fetcher: (id: string) => Promise<T>, demo: () => T | null | undefined): Promise<Loaded<T | null>> {
-  const demoOrNull = () => demo() ?? null;
-  if (!isUuid(id)) {
-    const d = demoOrNull();
-    return { data: d, source: "demo", reason: d ? "Sample record — showing demo data." : undefined };
-  }
-  const loaded = await load<T | null>(
+export function loadDetail<T>(id: string, fetcher: (id: string) => Promise<T>, signInNext?: string): Promise<LoadResult<T | null>> {
+  if (!isUuid(id)) return Promise.resolve({ ok: true, data: null });
+  return loadOrError<T | null>(
     async () => {
       try {
         return await fetcher(id);
@@ -58,10 +61,8 @@ export async function loadDetail<T>(id: string, fetcher: (id: string) => Promise
         throw err;
       }
     },
-    demoOrNull,
-    { needsAuth: true },
+    { signInNext },
   );
-  return loaded;
 }
 
 /* ------------------------------------------------------------------ */
@@ -276,25 +277,6 @@ function toEventView(e: Obj, bookings: Obj[], qrs: Obj[], shortlists: Obj[][] = 
   };
 }
 
-export function demoEventView(e: HostEvent): HostEventView {
-  return {
-    event: e,
-    extras: extrasFor(e),
-    live: false,
-    sessions: [],
-    days: [
-      { value: "18 February", label: "18 February" },
-      { value: "19 February", label: "19 February" },
-    ],
-    checklist: [],
-    status: "planning",
-    startsOn: null,
-    endsOn: null,
-  };
-}
-
-export const demoEventViews = () => hostEvents.map(demoEventView);
-
 async function ownerName() {
   return (await getSessionUser())?.displayName || "You";
 }
@@ -337,8 +319,6 @@ export async function getEventTabs(): Promise<EventTabs> {
   };
 }
 
-export const demoEventTabs = (): EventTabs => ({ upcoming: upcomingEvents, drafts: draftEvents, past: pastEvents });
-
 /** One event with sessions, bookings, quote requests, shortlists and checklist. */
 export async function getHostEvent(id: string): Promise<HostEventView> {
   const [event, bookings, qrs, owner] = await Promise.all([
@@ -355,10 +335,7 @@ export async function getHostEvent(id: string): Promise<HostEventView> {
 }
 
 export function loadHostEvent(id: string) {
-  return loadDetail(id, getHostEvent, () => {
-    const e = eventById(id);
-    return e ? demoEventView(e) : null;
-  });
+  return loadDetail(id, getHostEvent, `/host/events/${id}`);
 }
 
 /* ------------------------------------------------------------------ */
@@ -614,23 +591,9 @@ export async function getHostBooking(id: string): Promise<LiveBooking> {
   return toBooking(booking, sessionIndex(events), phone);
 }
 
-export function demoBooking(b: Booking): LiveBooking {
-  return {
-    ...b,
-    live: false,
-    status: b.stage,
-    paidAdvance: b.stage === "paid" || b.stage === "completed" ? b.advance : 0,
-    whatsapp: `https://wa.me/${b.vendorPhone.replace(/\D/g, "")}`,
-  };
-}
+export const loadBooking = (id: string) => loadDetail<LiveBooking>(id, getHostBooking, `/host/bookings/${id}`);
 
-export const loadBooking = (id: string) =>
-  loadDetail<LiveBooking | null>(id, getHostBooking, () => {
-    const b = bookingById(id);
-    return b ? demoBooking(b) : null;
-  });
-
-/** Short reference shown in the UI for API bookings ("MF-3F9A1C2B"); demo ids pass through. */
+/** Short reference shown in the UI for API bookings ("MF-3F9A1C2B"). */
 export const bookingRef = (id: string): string => (isUuid(id) ? `MF-${id.slice(0, 8).toUpperCase()}` : String(id).toUpperCase());
 
 /* ------------------------------------------------------------------ */

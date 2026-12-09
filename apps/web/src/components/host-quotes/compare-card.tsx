@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { buttonClass, Display, TrustBand } from "@/components/ui";
 import { cn, pkr, pkrDelta } from "@/lib/cn";
-import { latestRevision } from "@/lib/mock-host-bookings";
+import { latestRevision } from "@/lib/host-ui";
 import type { HostQuote } from "@/lib/types/host";
 import { acceptQuote } from "@/app/actions/host";
 import { ActionButton } from "./action-button";
@@ -16,7 +16,7 @@ const STEP_X = 7;
  * A vendor's quote as a stack of working papers: earlier revisions show only
  * their header strip, the latest revision is the full paper on top.
  */
-export function CompareStack({ quote, showAccept = true, live = false }: { quote: HostQuote; showAccept?: boolean; live?: boolean }) {
+export function CompareStack({ quote, showAccept = true }: { quote: HostQuote; showAccept?: boolean }) {
   const revs = quote.revisions;
   const latest = latestRevision(quote);
   const depth = revs.length - 1;
@@ -61,7 +61,7 @@ export function CompareStack({ quote, showAccept = true, live = false }: { quote
             {quote.responseTime}
           </p>
           <TrustBand tier={quote.tier} className="mt-4" />
-          {showAccept && live && quote.status === "open" && (
+          {showAccept && quote.status === "open" && (
             <ActionButton
               action={acceptQuote.bind(null, quote.id)}
               className={buttonClass("primary", "md", "mt-5 w-full")}
@@ -71,14 +71,9 @@ export function CompareStack({ quote, showAccept = true, live = false }: { quote
               Accept quote
             </ActionButton>
           )}
-          {showAccept && live && quote.status === "accepted" && (
+          {showAccept && quote.status === "accepted" && (
             <Link href="/host/bookings" className={buttonClass("secondary", "md", "mt-5 w-full")}>
               Accepted · view bookings
-            </Link>
-          )}
-          {showAccept && !live && (
-            <Link href={`/host/checkout?quote=${quote.id}`} className={buttonClass("primary", "md", "mt-5 w-full")}>
-              Accept quote
             </Link>
           )}
         </div>

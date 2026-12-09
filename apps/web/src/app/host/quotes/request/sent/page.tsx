@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { ButtonLink, Display, PageHeader } from "@/components/ui";
 import { ScreenLabel, StickyActions } from "@/components/host-quotes/bits";
-import { countWord } from "@/lib/mock-host-bookings";
+import { countWord } from "@/lib/host-ui";
 
 export const metadata: Metadata = { title: "Request sent · MEHFLIX" };
 
@@ -9,7 +9,7 @@ export default async function RequestSentPage({ searchParams }: { searchParams: 
   const { n, s: sessionsParam, event } = await searchParams;
   const count = Math.max(1, Math.min(10, Number(n) || 2));
   const sessions = Math.max(1, Math.min(20, Number(sessionsParam) || 2));
-  const eventName = event?.trim().slice(0, 120) || "Brand Futures 2027";
+  const eventName = event?.trim().slice(0, 120) || "Your event";
   const heading = count === 1 ? "One vendor can now reply" : `${countWord(count)} vendors can now reply`;
 
   return (

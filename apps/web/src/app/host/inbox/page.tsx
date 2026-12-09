@@ -1,24 +1,28 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Display, PageHeader, StateStrip } from "@/components/ui";
+import { Display, EmptyState, PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { BackLink } from "@/components/host-quotes/bits";
 import { Composer } from "@/components/host-quotes/composer";
 import { sendMessage } from "@/app/actions/host";
-import { getInbox, type Inbox } from "@/lib/api/host";
-import { load } from "@/lib/api/load";
+import { getInbox } from "@/lib/api/host";
+import { loadOrError } from "@/lib/api/load";
 import { cn } from "@/lib/cn";
-import { threads as demoThreads } from "@/lib/mock-host-bookings";
 
 export const metadata: Metadata = { title: "Inbox · MEHFLIX" };
 
 export default async function InboxPage({ searchParams }: { searchParams: Promise<{ thread?: string }> }) {
   const { thread: threadId } = await searchParams;
-  const loaded = await load<Inbox>(
-    () => getInbox(threadId),
-    () => ({ threads: demoThreads, activeId: (demoThreads.find((t) => t.id === threadId) ?? demoThreads[0]!).id, live: false }),
-    { needsAuth: true },
-  );
-  const { threads, live } = loaded.data;
+  const loaded = await loadOrError(() => getInbox(threadId), { signInNext: "/host/inbox" });
+  if (!loaded.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Overview", href: "/host" }, { label: "Inbox" }]} title="Inbox" />
+        <LoadError message={loaded.message} retryHref="/host/inbox" />
+      </>
+    );
+  }
+  const { threads } = loaded.data;
   const selected = threadId ? threads.find((t) => t.id === loaded.data.activeId) : undefined;
   const active = threads.find((t) => t.id === loaded.data.activeId) ?? threads[0];
 
@@ -26,7 +30,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
     return (
       <>
         <PageHeader crumbs={[{ label: "Overview", href: "/host" }, { label: "Inbox" }]} title="Inbox" subtitle="Messages and booking updates" />
-        <p className="border-[1.5px] border-ink bg-white p-5">No messages yet. Conversations with vendors show up here.</p>
+        <EmptyState title="No messages yet" body="Your conversations show up here." />
       </>
     );
   }
@@ -97,12 +101,10 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
             ))}
           </ol>
           <div className="mt-3">
-            <Composer key={active.id} to={active.from} action={live ? sendMessage.bind(null, active.id) : undefined} />
+            <Composer key={active.id} to={active.from} action={sendMessage.bind(null, active.id)} />
           </div>
         </section>
       </div>
-
-      <StateStrip empty="No messages yet" error="Couldn’t load your inbox" />
     </>
   );
 }

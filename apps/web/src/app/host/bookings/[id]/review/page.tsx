@@ -1,16 +1,25 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { PageHeader, StateStrip } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
 import { ScreenLabel } from "@/components/host-quotes/bits";
 import { ReviewForm } from "@/components/host-quotes/review-form";
 import { submitReview } from "@/app/actions/host";
 import { bookingRef, loadBooking } from "@/lib/api/host";
+import { LoadError } from "@/components/ui/load-error";
 
 export const metadata: Metadata = { title: "Complete and review · MEHFLIX" };
 
 export default async function ReviewBookingPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const loaded = await loadBooking(id);
+  if (!loaded.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Bookings", href: "/host/bookings" }, { label: "Review" }]} title="Review" />
+        <LoadError message={loaded.message} retryHref={`/host/bookings/${id}`} />
+      </>
+    );
+  }
   const b = loaded.data;
   if (!b) notFound();
   const ref = bookingRef(b.id);
@@ -45,10 +54,8 @@ export default async function ReviewBookingPage({ params }: { params: Promise<{ 
           vendor={b.vendor}
           vendorSlug={b.vendorSlug}
           completed={b.stage === "completed"}
-          action={b.live ? submitReview.bind(null, b.id) : undefined}
+          action={submitReview.bind(null, b.id)}
         />
-      </div>
-      <StateStrip empty="Nothing to review yet" error="Couldn’t load this booking" />
-    </>
+      </div>    </>
   );
 }

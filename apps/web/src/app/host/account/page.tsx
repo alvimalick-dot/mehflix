@@ -1,33 +1,24 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { PageHeader, StateStrip } from "@/components/ui";
-import { company } from "@/lib/mock-host-bookings";
+import { redirect } from "next/navigation";
+import { PageHeader } from "@/components/ui";
+import { getSessionUser } from "@/lib/api/session";
 
 export const metadata: Metadata = { title: "Your account · MEHFLIX" };
 
-export default function AccountPage() {
-  const owner = company.team[0]!;
+export default async function AccountPage() {
+  const user = await getSessionUser();
+  if (!user) redirect("/sign-in?next=%2Fhost%2Faccount");
+  const contact = [user.email, user.phone].filter(Boolean).join(" · ");
   const rows: { title: string; body: React.ReactNode; href: string }[] = [
-    { title: "Company settings", body: company.name, href: "/host/company" },
-    { title: "Team members", body: `${owner.name} · ${owner.role}`, href: "/host/company#team" },
-    { title: "Invoice details", body: "NTN and billing address", href: "/host/company#invoice" },
-    {
-      title: "Language",
-      body: (
-        <>
-          English /{" "}
-          <span lang="ur" dir="rtl" className="font-urdu">
-            اردو
-          </span>
-        </>
-      ),
-      href: "/ur",
-    },
-    { title: "Help and support", body: "Contact MEHFLIX", href: "/host/inbox?thread=mehflix" },
+    { title: "My events", body: "Plans, run sheets and bookings", href: "/host/events" },
+    { title: "Notifications", body: "Updates on your events and bookings", href: "/host/notifications" },
+    { title: "Help and support", body: "Message the Mehflix team", href: "/host/inbox" },
   ];
   return (
     <>
-      <PageHeader crumbs={[{ label: "Overview", href: "/host" }, { label: "Your account" }]} title="Your account" subtitle={`${owner.name} · ${company.name}`} />
+      <PageHeader crumbs={[{ label: "Overview", href: "/host" }, { label: "Your account" }]} title="Your account" subtitle={user.displayName} />
+      {contact && <p className="mb-6 text-muted">{contact}</p>}
       <ul className="flex max-w-xl flex-col gap-1.5">
         {rows.map((r) => (
           <li key={r.title}>
@@ -41,7 +32,6 @@ export default function AccountPage() {
           </li>
         ))}
       </ul>
-      <StateStrip empty="Nothing here yet" error="Couldn’t load your account" />
     </>
   );
 }

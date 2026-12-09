@@ -2,17 +2,24 @@
  * Load data from the API. `loadOrError` never invents data: on failure the page gets a readable
  * message to show in `<LoadError>` (`error.isAuth` tells the page the session was not accepted).
  */
+import { redirect } from "next/navigation";
 import { ApiError, describeApiError, getAccessToken } from "./client";
 
 export type LoadResult<T> =
   | { ok: true; data: T }
   | { ok: false; error: ApiError | Error; message: string };
 
-export async function loadOrError<T>(fetcher: () => Promise<T>): Promise<LoadResult<T>> {
+type LoadOptions = {
+  /** Path to come back to: a 401 (signed out / expired session) redirects to sign-in instead of showing an error. */
+  signInNext?: string;
+};
+
+export async function loadOrError<T>(fetcher: () => Promise<T>, opts: LoadOptions = {}): Promise<LoadResult<T>> {
   try {
     return { ok: true, data: await fetcher() };
   } catch (err) {
     if (err instanceof ApiError) {
+      if (err.status === 401 && opts.signInNext) redirect(`/sign-in?next=${encodeURIComponent(opts.signInNext)}`);
       if (!err.isNetwork) console.warn(`[mehflix api] ${err.status}: ${err.message}`);
       const message =
         err.status === 401 ? "Your session has ended. Sign in again to continue." : err.status === 403 ? "Your account doesn’t have access to this page." : describeApiError(err);

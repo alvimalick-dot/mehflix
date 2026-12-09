@@ -1,19 +1,30 @@
 import type { Metadata } from "next";
-import { ButtonLink, Display, PageHeader } from "@/components/ui";
+import { ButtonLink, Display, EmptyState, PageHeader } from "@/components/ui";
 import { ScreenLabel, StickyActions } from "@/components/host-quotes/bits";
 import { pkr } from "@/lib/cn";
 import { bookingRef, loadBooking } from "@/lib/api/host";
 import { isUuid } from "@/lib/api/host-format";
-import { bookingById } from "@/lib/mock-host-bookings";
 
 export const metadata: Metadata = { title: "Payment didn’t go through · MEHFLIX" };
 
 export default async function PaymentFailedPage({ searchParams }: { searchParams: Promise<{ booking?: string; reason?: string }> }) {
   const { booking: bookingId, reason } = await searchParams;
   const loaded = isUuid(bookingId) ? await loadBooking(bookingId) : null;
-  const live = loaded?.data?.live ? loaded.data : null;
-  const booking = live ?? bookingById(bookingId ?? "MF-204") ?? bookingById("MF-204")!;
-  const retry = live ? `/host/checkout?booking=${live.id}` : `/host/checkout?quote=${booking.quoteId}`;
+  const booking = loaded?.ok ? loaded.data : null;
+  if (!booking) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Bookings", href: "/host/bookings" }, { label: "Payment" }]} title="Payment didn’t go through" />
+        <EmptyState
+          tone="error"
+          title="Your booking isn’t confirmed yet"
+          body={reason?.slice(0, 300) || "Open the booking from your bookings list to try again."}
+          action={<ButtonLink href="/host/bookings">View bookings</ButtonLink>}
+        />
+      </>
+    );
+  }
+  const retry = `/host/checkout?booking=${booking.id}`;
   const ref = bookingRef(booking.id);
 
   return (
@@ -38,7 +49,7 @@ export default async function PaymentFailedPage({ searchParams }: { searchParams
         </ButtonLink>
       </section>
       <StickyActions className="md:hidden">
-        <ButtonLink href={live ? retry : `/host/bookings/${booking.id}/confirmed`}>Try again</ButtonLink>
+        <ButtonLink href={retry}>Try again</ButtonLink>
         <ButtonLink href={retry} variant="secondary">
           Change method
         </ButtonLink>

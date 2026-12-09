@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ButtonLink, Display, buttonClass } from "@/components/ui";
+import { ButtonLink, Display, PageHeader, buttonClass } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { acceptQuote } from "@/app/actions/host";
 import { ActionButton } from "@/components/host-quotes/action-button";
 import { getHostQuote, loadDetail } from "@/lib/api/host";
@@ -8,14 +9,15 @@ import { QuoteStack } from "@/components/ui/production";
 import { BackLink, ScreenLabel, StickyActions } from "@/components/host-quotes/bits";
 import { CompareStack, revisionTone } from "@/components/host-quotes/compare-card";
 import { cn, pkr, pkrDelta } from "@/lib/cn";
-import { ADVANCE_RATE, countWord, quoteById } from "@/lib/mock-host-bookings";
+import { countWord } from "@/lib/host-ui";
 import type { HostQuote, QuoteRevision } from "@/lib/types/host";
 
-const loadQuote = (id: string) => loadDetail<HostQuote | null>(id, getHostQuote, () => quoteById(id));
+const loadQuote = (id: string) => loadDetail<HostQuote | null>(id, getHostQuote, `/host/quotes/${id}`);
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const q = (await loadQuote(id)).data;
+  const loaded = await loadQuote(id);
+  const q = loaded.ok ? loaded.data : null;
   return { title: q ? `What changed · ${q.vendor} · MEHFLIX` : "Quote · MEHFLIX" };
 }
 
@@ -51,33 +53,28 @@ function diff(earlier: QuoteRevision, latest: QuoteRevision): Row[] {
     else cell = { value: lv, note: lv === ev ? "No change" : "Changed", tone: "muted" };
     return { label, earlier: ev ?? "Not stated", latest: cell, flagged, hinted: !!hint };
   });
-  const pct = `${Math.round(ADVANCE_RATE * 100)}% · `;
-  return [
-    moneyRow("Total", earlier.price, latest.price),
-    ...termRows.filter((r) => !r.hinted),
-    moneyRow("Advance", earlier.price * ADVANCE_RATE, latest.price * ADVANCE_RATE, pct),
-    ...termRows.filter((r) => r.hinted),
-  ];
+  return [moneyRow("Total", earlier.price, latest.price), ...termRows.filter((r) => !r.hinted), ...termRows.filter((r) => r.hinted)];
 }
 
 export default async function QuoteChangesPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const loaded = await loadQuote(id);
+  if (!loaded.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Quotes", href: "/host/quotes" }, { label: "Quote" }]} title="Quote" />
+        <LoadError message={loaded.message} retryHref={`/host/quotes/${id}`} />
+      </>
+    );
+  }
   const quote = loaded.data;
   if (!quote) notFound();
-  const live = loaded.source === "api";
   const accept = (label: string, className?: string) =>
-    live ? (
-      quote.status === "open" ? (
-        <ActionButton action={acceptQuote.bind(null, quote.id)} className={buttonClass("secondary", "md", className)} pendingLabel="Accepting…">
-          {label}
-        </ActionButton>
-      ) : null
-    ) : (
-      <ButtonLink href={`/host/checkout?quote=${quote.id}`} variant="secondary" className={className}>
+    quote.status === "open" ? (
+      <ActionButton action={acceptQuote.bind(null, quote.id)} className={buttonClass("secondary", "md", className)} pendingLabel="Accepting…">
         {label}
-      </ButtonLink>
-    );
+      </ActionButton>
+    ) : null;
 
   const revs = quote.revisions;
   const latest = revs[revs.length - 1]!;
@@ -110,14 +107,10 @@ export default async function QuoteChangesPage({ params }: { params: Promise<{ i
           revisions={revs}
         />
         <StickyActions>
-          {live ? (
-            quote.status === "open" && (
-              <ActionButton action={acceptQuote.bind(null, quote.id)} className={buttonClass("primary", "md")} pendingLabel="Accepting…">
-                Accept quote
-              </ActionButton>
-            )
-          ) : (
-            <ButtonLink href={`/host/checkout?quote=${quote.id}`}>Accept quote</ButtonLink>
+          {quote.status === "open" && (
+            <ActionButton action={acceptQuote.bind(null, quote.id)} className={buttonClass("primary", "md")} pendingLabel="Accepting…">
+              Accept quote
+            </ActionButton>
           )}
           <ButtonLink href={`/host/quotes/${quote.id}/source`} variant="secondary">
             View source quote

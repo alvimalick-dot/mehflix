@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EventRunSheet } from "@/components/host/event-run-sheet";
-import { ButtonLink, Display, PageHeader, StateStrip, buttonClass } from "@/components/ui";
+import { ButtonLink, Display, PageHeader, buttonClass } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { ActionButton } from "@/components/host-quotes/action-button";
 import { completeChecklistItem } from "@/app/actions/host";
 import { loadHostEvent } from "@/lib/api/host";
@@ -10,8 +11,8 @@ import { cn, pkr } from "@/lib/cn";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const { data } = await loadHostEvent(id);
-  return { title: data?.event.name ?? "Event" };
+  const loaded = await loadHostEvent(id);
+  return { title: loaded.ok && loaded.data ? loaded.data.event.name : "Event" };
 }
 
 function Panel({ title, className, children }: { title: string; className?: string; children: React.ReactNode }) {
@@ -33,12 +34,18 @@ function Panel({ title, className, children }: { title: string; className?: stri
 export default async function EventPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const loaded = await loadHostEvent(id);
+  if (!loaded.ok) {
+    return (
+      <div>
+        <PageHeader crumbs={[{ label: "My events", href: "/host/events" }, { label: "Event" }]} title="Event" />
+        <LoadError message={loaded.message} retryHref={`/host/events/${id}`} />
+      </div>
+    );
+  }
   if (!loaded.data) notFound();
-  const { event, extras: x, live, checklist } = loaded.data;
+  const { event, extras: x, checklist } = loaded.data;
   const pct = x.budgetCap > 0 ? Math.min(100, Math.round((x.spent / x.budgetCap) * 100)) : 0;
-  // Show-day and call sheets have no API yet: only the demo events have them.
-  const showDay = !live;
-  const quotesHref = live ? `/host/quotes/request?event=${event.id}` : "/host/quotes";
+  const quotesHref = `/host/quotes/request?event=${event.id}`;
 
   return (
     <div className="pb-24 sm:pb-0">
@@ -56,11 +63,6 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
         }
         actions={
           <div className="hidden gap-5 sm:flex">
-            {showDay && (
-              <ButtonLink href={`/host/events/${event.id}/show-day`} variant="secondary" className="w-50">
-                Show-day mode
-              </ButtonLink>
-            )}
             <ButtonLink href={quotesHref} className="w-52">
               Request quotes
             </ButtonLink>
@@ -78,11 +80,6 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
         <ButtonLink href={`/host/events/${event.id}/lines/new`} variant="secondary" className="sm:w-48">
           <span aria-hidden>+</span> Add a line
         </ButtonLink>
-        {showDay && (
-          <ButtonLink href={`/host/events/${event.id}/show-day`} variant="secondary" className="sm:hidden">
-            Show-day mode
-          </ButtonLink>
-        )}
       </div>
 
       <div className="mt-6 grid gap-6 sm:mt-8 sm:grid-cols-2 sm:gap-3 lg:grid-cols-3">
@@ -151,8 +148,6 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
           </Panel>
         )}
       </div>
-
-      <StateStrip empty="No sessions or quotes yet" error="Couldn't load the event" />
 
       {/* Mobile sticky action */}
       <div className="fixed inset-x-0 bottom-0 z-20 border-t-[1.5px] border-ink bg-white p-4 sm:hidden">

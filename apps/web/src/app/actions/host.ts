@@ -20,13 +20,6 @@ const idOf = (res: unknown) =>
 /* Events                                                              */
 /* ------------------------------------------------------------------ */
 
-const TYPE_CODES: Record<string, string> = {
-  corporate: "corporate_event",
-  concert: "concert",
-  birthday: "private_party",
-  wedding: "wedding",
-};
-
 type WizardPlan = {
   type: string;
   name: string;
@@ -64,8 +57,8 @@ export async function createEventFromWizard(_prev: HostActionState, form: FormDa
       body: {
         title: plan.name.trim(),
         description: description ? description.slice(0, 2000) : undefined,
-        typeCode: TYPE_CODES[plan.type],
-        citySlug: plan.city ? plan.city.toLowerCase().replace(/\s+/g, "-") : undefined,
+        typeCode: plan.type || undefined,
+        citySlug: plan.city || undefined,
         guestCount: Number.isFinite(guests) && guests > 0 ? guests : undefined,
         // API money is minor units (paisa)
         budgetMin: plan.budgetMin > 0 ? Math.round(plan.budgetMin * 100) : undefined,
