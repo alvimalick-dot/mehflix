@@ -1,26 +1,17 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import { ButtonLink, Display, EmptyState, PageHeader, StateStrip, TrustBand, buttonClass } from "@/components/ui";
+import { ButtonLink, Display, EmptyState, PageHeader, TrustBand, buttonClass } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { SearchFilters } from "@/components/public/search-filters";
-import { load } from "@/lib/api/load";
+import { loadOrError } from "@/lib/api/load";
 import { liveFilterOptions, liveSearch } from "@/lib/api/search";
-import { VendorCard, VendorRowCard } from "@/components/public/vendor-card";
-import { cn, pkr } from "@/lib/cn";
-import { categories } from "@/lib/mock";
+import { VendorCard, VendorRowCard, priceFrom } from "@/components/public/vendor-card";
+import { cn } from "@/lib/cn";
 import type { Vendor } from "@/lib/types/vendor";
-import { runSearch } from "@/lib/mock-public";
-import { PAGE_SIZE, activeFilterCount, defaultQuery, parseQuery, searchHref, sorts, type SearchQuery } from "@/lib/search-query";
+import { activeFilterCount, defaultQuery, parseQuery, searchHref, sorts, type SearchQuery } from "@/lib/search-query";
 
 export const metadata: Metadata = { title: "Search vendors · MEHFLIX" };
-
-const nouns: Record<string, string> = {
-  venues: "venues",
-  "sound-and-lights": "event production",
-  "stage-and-decor": "stage and decor",
-  catering: "catering",
-  any: "event vendors",
-};
 
 export default async function SearchPage({
   searchParams,
@@ -28,17 +19,12 @@ export default async function SearchPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const query = parseQuery(await searchParams);
-  const state = query.state === "loading" || query.state === "empty" || query.state === "error" ? query.state : "results";
-  const [loaded, options] = await Promise.all([
-    load(() => liveSearch(query), () => runSearch(query)),
-    load(liveFilterOptions, undefined),
-  ]);
-  const result = loaded.data;
-  const isEmpty = state === "empty" || (state === "results" && result.total === 0);
-  const total = isEmpty ? 0 : result.total;
+  const [loaded, options] = await Promise.all([loadOrError(() => liveSearch(query)), loadOrError(liveFilterOptions)]);
+  const filterOptions = options.ok ? options.data : null;
+  const result = loaded.ok ? loaded.data : null;
+  const total = result?.total ?? 0;
 
-  const category =
-    options.data?.categories.find((c) => c.slug === query.category) ?? categories.find((c) => c.slug === query.category);
+  const category = filterOptions?.categories.find((c) => c.slug === query.category);
   const where = query.city === "any" ? "Pakistan" : query.city;
   const clearHref = searchHref({ ...defaultQuery, category: "any", city: "any", budget: "any", rating: "any" });
 
@@ -48,15 +34,11 @@ export default async function SearchPage({
     <div>
       <PageHeader
         crumbs={[
-          { label: "Browse", href: "/" },
+          { label: "Browse", href: "/marketplace" },
           category ? { label: category.name, href: `/browse/${category.slug}` } : { label: "All categories" },
         ]}
-        title={`Find ${nouns[query.category] ?? nouns.any} in ${where}`}
-        subtitle={
-          state === "loading"
-            ? `Finding available vendors in ${where}…`
-            : `${total} ${total === 1 ? "vendor matches" : "vendors match"} your event brief`
-        }
+        title={`Find ${category ? category.name.toLowerCase() : "event vendors"} in ${where}`}
+        subtitle={result ? `${total} ${total === 1 ? "vendor matches" : "vendors match"} your search` : undefined}
         className="mb-6 md:mb-8"
       />
 
@@ -66,7 +48,7 @@ export default async function SearchPage({
           activeCount={activeFilterCount(query)}
           clearHref={clearHref}
           sortSlot={sortMenu}
-          options={options.data}
+          options={filterOptions}
         />
 
         <section aria-label="Search results" className="min-w-0">
@@ -75,23 +57,12 @@ export default async function SearchPage({
             <ViewToggle query={query} />
           </div>
 
-          {state === "loading" ? (
-            <LoadingTable />
-          ) : state === "error" ? (
-            <EmptyState
-              tone="error"
-              title="Search didn't load."
-              body="Your filters are still selected. Check your connection and try again."
-              action={
-                <ButtonLink href={searchHref(query)} className="w-full sm:w-auto">
-                  Retry search
-                </ButtonLink>
-              }
-            />
-          ) : isEmpty ? (
+          {!loaded.ok ? (
+            <LoadError title="Search didn’t load" message={loaded.message} retryHref={searchHref(query)} />
+          ) : !result || total === 0 || result.items.length === 0 ? (
             <EmptyState
               title="No vendors match these filters"
-              body="Try widening your budget or choosing another date."
+              body="Try widening your budget, choosing another city or clearing the filters."
               action={
                 <ButtonLink href={clearHref} className="w-full sm:w-auto">
                   Clear filters
@@ -131,22 +102,6 @@ export default async function SearchPage({
           )}
         </section>
       </div>
-
-      <StateStrip empty="No vendors match your filters" error="Couldn't load search results" />
-      <p className="no-print mt-3 text-xs text-muted">
-        Preview states:{" "}
-        <Link className="font-bold hover:underline" href="/search?state=loading">
-          loading
-        </Link>
-        ,{" "}
-        <Link className="font-bold hover:underline" href="/search?state=empty">
-          no results
-        </Link>
-        ,{" "}
-        <Link className="font-bold hover:underline" href="/search?state=error">
-          error
-        </Link>
-      </p>
     </div>
   );
 }
@@ -233,7 +188,7 @@ function ResultsTable({ items, start, total }: { items: Vendor[]; start: number;
               <td className="px-3">
                 <TrustBand tier={v.tier} size="sm" />
               </td>
-              <td className="px-3 font-bold whitespace-nowrap tnum">{pkr(v.from)}</td>
+              <td className="px-3 font-bold whitespace-nowrap tnum">{priceFrom(v).replace(/^From /, "")}</td>
               <td className="pr-4 pl-2 text-right">
                 <Link
                   href={`/vendors/${v.slug}`}
@@ -265,55 +220,13 @@ function TableHead() {
           Trust
         </th>
         <th scope="col" className="px-3 font-bold">
-          From
+          Price from
         </th>
         <th scope="col" className="pr-4">
           <span className="sr-only">Action</span>
         </th>
       </tr>
     </thead>
-  );
-}
-
-function LoadingTable() {
-  return (
-    <div role="status" aria-label="Loading vendors" className="border-[1.5px] border-ink bg-white">
-      <table className="hidden w-full border-collapse text-left md:table" aria-hidden>
-        <TableHead />
-        <tbody>
-          {Array.from({ length: PAGE_SIZE }).map((_, i) => (
-            <tr key={i} className="border-b-[1.5px] border-ink">
-              <td className="py-4 pl-4">
-                <div className="flex items-center gap-6">
-                  <span className="h-21.25 w-26 shrink-0 animate-skeleton bg-line" />
-                  <span className="h-3 w-3/5 animate-skeleton bg-line" />
-                </div>
-              </td>
-              <td className="px-3">
-                <span className="block h-3 w-28 animate-skeleton bg-line" />
-              </td>
-              <td className="px-3">
-                <span className="block h-3 w-24 animate-skeleton bg-line" />
-              </td>
-              <td className="pr-4">
-                <span className="ml-auto block h-3 w-20 animate-skeleton bg-line" />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <div className="md:hidden" aria-hidden>
-        {Array.from({ length: PAGE_SIZE }).map((_, i) => (
-          <div key={i} className="flex gap-4 border-b border-line px-3 py-4">
-            <span className="h-3 w-10 animate-skeleton bg-line" />
-            <span className="h-3 w-24 animate-skeleton bg-line" />
-            <span className="h-3 w-20 animate-skeleton bg-line" />
-            <span className="ml-auto h-3 w-14 animate-skeleton bg-line" />
-          </div>
-        ))}
-      </div>
-      <p className="px-4 py-3 text-sm text-muted">Loading vendors…</p>
-    </div>
   );
 }
 

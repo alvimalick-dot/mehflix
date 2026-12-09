@@ -5,8 +5,6 @@ import Link from "next/link";
 import { useId, useState } from "react";
 import { buttonClass } from "@/components/ui";
 import { cn } from "@/lib/cn";
-import { categories } from "@/lib/mock";
-import { cities, subtypes } from "@/lib/mock-public";
 import { budgets, capacities, ratings, type SearchQuery } from "@/lib/search-query";
 
 const boxSelect =
@@ -46,10 +44,10 @@ export function SearchFilters({
   activeCount: number;
   clearHref: string;
   sortSlot?: React.ReactNode;
-  /** Live filter options from /api/config; defaults to the demo lists. */
-  options?: { categories: { slug: string; name: string }[]; cities: string[]; subtypes: string[] };
+  /** Filter options from /api/config; null when they couldn't be loaded (only "Any" is offered). */
+  options: { categories: { slug: string; name: string }[]; cities: string[]; subtypes: string[] } | null;
 }) {
-  const opts = options ?? { categories, cities, subtypes };
+  const opts = options ?? { categories: [], cities: [], subtypes: [] };
   const [open, setOpen] = useState(false);
   const uid = useId();
   const id = (k: string) => `${uid}-${k}`;
@@ -112,15 +110,17 @@ export function SearchFilters({
             </select>
             <Chevron />
           </Box>
-          <Box id={id("subtype")} label="Subtype">
-            <select id={id("subtype")} name="subtype" defaultValue={query.subtype} className={boxSelect}>
-              {opts.subtypes.map((s) => (
-                <option key={s}>{s}</option>
-              ))}
-              <option value="any">Any subtype</option>
-            </select>
-            <Chevron />
-          </Box>
+          {opts.subtypes.length > 0 && (
+            <Box id={id("subtype")} label="Subtype">
+              <select id={id("subtype")} name="subtype" defaultValue={query.subtype} className={boxSelect}>
+                {opts.subtypes.map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+                <option value="any">Any subtype</option>
+              </select>
+              <Chevron />
+            </Box>
+          )}
           <Box id={id("city")} label="City">
             <select id={id("city")} name="city" defaultValue={query.city} className={boxSelect}>
               {opts.cities.map((c) => (

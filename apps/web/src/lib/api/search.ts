@@ -1,9 +1,9 @@
-/** /search backed by the API, returning the same shape as the demo `runSearch`. */
+/** /search backed by the API. */
 import type { Vendor } from "@/lib/types/vendor";
-import { budgets, type SearchQuery } from "@/lib/search-query";
+import { budgets, PAGE_SIZE, type SearchQuery } from "@/lib/search-query";
 import { getCategories, getCities, searchVendors } from "./marketplace";
 
-export const LIVE_PAGE_SIZE = 10;
+export const LIVE_PAGE_SIZE = PAGE_SIZE;
 
 export async function liveSearch(q: SearchQuery) {
   const budget = budgets.find((b) => b.value === q.budget);
