@@ -1,14 +1,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Dot } from "@/components/ui";
-import { pkr } from "@/lib/cn";
 import type { Vendor } from "@/lib/types/vendor";
 
 const tierLabel = { listed: "Listed", verified: "Verified", trusted: "Trusted" } as const;
 
-/** "From PKR 250,000", or "Price on request" when no package has a fixed price. */
-export function priceFrom(vendor: Pick<Vendor, "from">) {
-  return vendor.from > 0 ? `From ${pkr(vendor.from)}` : "Price on request";
+/** The category-aware price line (venue only from…, catering range per head, or priced by our team). */
+export function priceFrom(vendor: Pick<Vendor, "priceText">) {
+  return vendor.priceText;
 }
 
 /** Photo card used on category landing and the grid view of search. */

@@ -37,6 +37,8 @@ export type SearchQuery = {
   sort: string;
   view: string;
   page: number;
+  /** Event type code from the plan (e.g. "wedding"), narrows vendors to ones that serve it. */
+  eventType: string;
   state?: string;
 };
 
@@ -53,6 +55,7 @@ export const defaultQuery: SearchQuery = {
   sort: "top",
   view: "list",
   page: 1,
+  eventType: "",
 };
 
 /** Results per page (the API pages results; this is the page size we ask for). */
@@ -75,6 +78,7 @@ export function parseQuery(sp: Record<string, string | string[] | undefined>): S
     sort: get("sort") ?? defaultQuery.sort,
     view: get("view") === "grid" ? "grid" : "list",
     page: Math.max(1, Number(get("page")) || 1),
+    eventType: /^[a-z0-9_-]{2,80}$/.test(get("eventType") ?? "") ? get("eventType")! : "",
     state: get("state"),
   };
 }

@@ -11,6 +11,9 @@ export async function liveSearch(q: SearchQuery) {
   const res = await searchVendors({
     category: q.category === "any" ? undefined : q.category,
     city: q.city === "any" ? undefined : q.city.toLowerCase().replace(/\s+/g, "-"),
+    // A valid date means "free that whole PKT day".
+    date: /^\d{4}-\d{2}-\d{2}$/.test(q.date) ? q.date : undefined,
+    eventType: q.eventType || undefined,
     minRating: q.rating === "any" ? undefined : Number(q.rating),
     guests: Number.isFinite(guests) ? guests : undefined,
     budgetMin: budget && budget.value !== "any" ? budget.min : undefined,

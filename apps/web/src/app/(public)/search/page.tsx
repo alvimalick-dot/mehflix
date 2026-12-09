@@ -38,7 +38,11 @@ export default async function SearchPage({
           category ? { label: category.name, href: `/browse/${category.slug}` } : { label: "All categories" },
         ]}
         title={`Find ${category ? category.name.toLowerCase() : "event vendors"} in ${where}`}
-        subtitle={result ? `${total} ${total === 1 ? "vendor matches" : "vendors match"} your search` : undefined}
+        subtitle={
+          result
+            ? `${total} ${total === 1 ? "vendor matches" : "vendors match"} your search${/^\d{4}-\d{2}-\d{2}$/.test(query.date) ? `, all free on ${new Date(`${query.date}T12:00:00+05:00`).toLocaleDateString("en-PK", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Karachi" })}` : ""}`
+            : undefined
+        }
         className="mb-6 md:mb-8"
       />
 
@@ -188,7 +192,7 @@ function ResultsTable({ items, start, total }: { items: Vendor[]; start: number;
               <td className="px-3">
                 <TrustBand tier={v.tier} size="sm" />
               </td>
-              <td className="px-3 font-bold whitespace-nowrap tnum">{priceFrom(v).replace(/^From /, "")}</td>
+              <td className="px-3 font-bold whitespace-nowrap tnum">{priceFrom(v)}</td>
               <td className="pr-4 pl-2 text-right">
                 <Link
                   href={`/vendors/${v.slug}`}
