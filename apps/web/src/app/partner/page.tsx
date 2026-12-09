@@ -1,82 +1,60 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
-import { BoxField, ButtonLink, Card, PageHeader, StatCard, StateStrip } from "@/components/ui";
-import { BarChart } from "@/components/ui/production";
-import { DataSourceBadge } from "@/components/ui/data-source";
-import { Chip } from "@/components/partner";
-import { load } from "@/lib/api/load";
-import { demoDashboard, getDashboard } from "@/lib/api/partner";
+import { EmptyState, PageHeader, StatCard } from "@/components/ui";
+import { LoadError } from "@/components/partner/load-error";
+import { getVendorDashboard, loadOrError } from "@/lib/api/vendor-portal";
 
 export const metadata = { title: "Dashboard · Partner workspace · MEHFLIX" };
 
-const pad = (n: number) => String(n).padStart(2, "0");
-
 export default async function PartnerDashboard() {
-  const loaded = await load(getDashboard, demoDashboard, { needsAuth: true });
-  // Signed in but no vendor profile yet: start onboarding.
-  if (!loaded.data) redirect("/partner/onboarding");
-  const d = loaded.data;
+  const result = await loadOrError(getVendorDashboard);
+  if (!result.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Dashboard" }, { label: "Partner" }]} title="Vendor dashboard" />
+        <LoadError message={result.error} />
+        <Link href="/partner/onboarding" className="mt-4 inline-flex min-h-11 items-center font-bold underline underline-offset-4">
+          Set up your vendor profile
+        </Link>
+      </>
+    );
+  }
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
-      <Chip className="mb-4 sm:hidden">Partner workspace</Chip>
-      <PageHeader
-        crumbs={[{ label: "Dashboard" }, { label: "Partner" }]}
-        title={d.name}
-        subtitle={
-          <>
-            <span className="sm:hidden">Here’s what needs your attention this week.</span>
-            <span className="hidden sm:inline">
-              {d.today}
-              {d.city && ` · ${d.city}`}
-            </span>
-          </>
-        }
-      />
-
-      <div className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4">
-        <StatCard inverted label="New requests" value={pad(d.stats.newRequests)} />
-        <StatCard label="Pending quotes" value={pad(d.stats.pendingQuotes)} />
-        <StatCard label="Upcoming events" value={pad(d.stats.upcomingEvents)} />
-        <StatCard label="Avg. response time" value={d.stats.avgResponse} />
-      </div>
-
-      <div className="mt-5 grid items-start gap-5 lg:grid-cols-[1.9fr_1fr]">
-        <Card title="Requests and awarded bookings" className="hidden sm:block">
-          <BarChart data={d.months} series={["Requests", "Bookings"]} height={280} />
-        </Card>
-
-        <Card title="Listing and subscription" className="max-sm:[&>div:first-child]:hidden max-sm:border-0 max-sm:bg-transparent" bodyClassName="max-sm:p-0">
-          <div className="flex flex-col gap-3">
-            <BoxField label="Business listing" className="hidden sm:block">
-              {d.listing === "Verified" && <span aria-hidden>✓ </span>}
-              {d.listing}
-            </BoxField>
-            <Link href="/partner/subscription" className="block">
-              <BoxField label="Subscription" className="hover:border-ink">
-                {d.plan}
-                <span className="sm:hidden"> · Explore paid tools</span>
-              </BoxField>
-            </Link>
-            {d.nextEvent ? (
-              <Link href={`/partner/bookings/${d.nextEvent.id}`} className="block">
-                <BoxField label="Next event" className="hover:border-ink">
-                  {d.nextEvent.label}
-                </BoxField>
-              </Link>
-            ) : (
-              <BoxField label="Next event">No upcoming events</BoxField>
-            )}
+          <PageHeader
+            crumbs={[{ label: "Dashboard" }, { label: "Partner" }]}
+            title={result.data.profile.businessName}
+            subtitle={`${result.data.profile.category.name} · ${result.data.profile.city.name}`}
+          />
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+            <StatCard inverted label="New Mehflix requests" value={result.data.newRequests} />
+            <StatCard label="Upcoming bookings" value={result.data.upcomingBookings} />
+            <StatCard label="Verification" value={result.data.profile.verificationStatus.replaceAll("_", " ")} />
           </div>
-          <div className="mt-14 hidden sm:block">
-            <ButtonLink href="/partner/subscription" className="px-9">
-              Explore paid tools
-            </ButtonLink>
+          <div className="mt-5 grid items-start gap-5 lg:grid-cols-2">
+            <section className="border border-line bg-white p-4">
+              <h2 className="font-bold">Next event</h2>
+              {result.data.nextBooking ? (
+                <Link href={`/partner/bookings/${result.data.nextBooking.id}`} className="mt-3 block underline underline-offset-4">
+                  {result.data.nextBooking.eventType?.name ?? "Event"} · {new Date(result.data.nextBooking.startsAt).toLocaleString("en-PK", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Karachi" })}
+                </Link>
+              ) : (
+                <p className="mt-3 text-muted">No upcoming Mehflix bookings.</p>
+              )}
+            </section>
+            <section className="border border-line bg-white p-4">
+              <h2 className="font-bold">Profile completeness</h2>
+              <ul className="mt-3 space-y-2 text-sm">
+                <li>{result.data.checklist.photos ? "✓" : "○"} Photos added</li>
+                <li>{result.data.checklist.pricedPackages ? "✓" : "○"} Packages with prices added</li>
+                <li>{result.data.checklist.calendarUpdated ? "✓" : "○"} Calendar updated in the last 30 days</li>
+                <li>{result.data.checklist.verified ? "✓" : "○"} Verification approved</li>
+              </ul>
+              <Link href="/partner/listing" className="mt-4 inline-flex min-h-11 items-center font-bold underline underline-offset-4">Edit listing</Link>
+            </section>
           </div>
-        </Card>
-      </div>
-
-      <StateStrip empty="No dashboard information yet" error="Couldn’t load dashboard" />
+          {result.data.newRequests === 0 && result.data.upcomingBookings === 0 && (
+            <EmptyState className="mt-5" title="No new activity" body="The Mehflix team will send new event requests here." />
+          )}
     </>
   );
 }

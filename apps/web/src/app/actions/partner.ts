@@ -8,7 +8,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { api, ApiError, describeApiError } from "@/lib/api/client";
 import { pick } from "@/lib/api/load";
-import type { DayRange } from "@/lib/mock-partner";
+
+type DayRange = { id: string; from: string; to: string; label: string };
 
 export type PartnerState = { error?: string; info?: string };
 
@@ -39,7 +40,10 @@ function toE164(raw: string): string {
 }
 
 /** Rupees typed as "180,000" → paisa. */
-const toMinor = (rupees: string) => (Number(rupees.replace(/[^\d.]/g, "")) || 0) * 100;
+const toMinor = (rupees: string) => {
+  const parsed = Number(rupees.replace(/,/g, "").trim());
+  return Number.isFinite(parsed) ? Math.round(parsed * 100) : Number.NaN;
+};
 
 /**
  * Some API write endpoints return raw Prisma rows containing BigInt money fields; Express can't
@@ -59,7 +63,7 @@ async function send<T = unknown>(path: string, method: "POST" | "PATCH" | "DELET
 const refreshPartner = () => revalidatePath("/partner", "layout");
 
 function badId(id: string | null | undefined): PartnerState | null {
-  return id && UUID.test(id) ? null : { error: "This is demo data — sign in with a vendor account to make changes." };
+  return id && UUID.test(id) ? null : { error: "This item could not be found." };
 }
 
 /* ------------------------------------------------------------------ */
@@ -190,7 +194,11 @@ export async function updateListing(_prev: PartnerState, form: FormData): Promis
     await send(`/api/vendors/${vendorId}`, "PATCH", {
       businessName,
       description: field(form, "description") || null,
-      fields: { ...stored, serviceCities: field(form, "cities") || undefined },
+      fields: {
+        ...stored,
+        serviceCities: field(form, "cities") || undefined,
+        offers: field(form, "offers") || undefined,
+      },
     });
   } catch (err) {
     return { error: describeApiError(err) };
@@ -206,12 +214,28 @@ export async function savePackage(_prev: PartnerState, form: FormData): Promise<
   const packageId = field(form, "packageId");
   const name = field(form, "package");
   if (name.length < 2) return { error: "Enter a package name." };
-  const priceAmount = toMinor(field(form, "basePrice"));
+  const pricingMode = field(form, "pricingMode");
+  if (!["fixed", "starting_from", "range", "on_request"].includes(pricingMode)) {
+    return { error: "Choose an available pricing mode for this category." };
+  }
+  const rawMin = field(form, "priceMin");
+  const rawMax = field(form, "priceMax");
+  if (pricingMode !== "on_request" && !rawMin) return { error: "Enter a package price." };
+  if (pricingMode === "range" && !rawMax) return { error: "Enter the maximum package price." };
+  const priceAmount = toMinor(rawMin);
+  const priceMaxAmount = toMinor(rawMax);
+  if (pricingMode !== "on_request" && !Number.isSafeInteger(priceAmount)) return { error: "Enter a valid minimum price." };
+  if (pricingMode === "range" && !Number.isSafeInteger(priceMaxAmount)) return { error: "Enter a valid maximum price." };
+  const priceUnit = field(form, "priceUnit") || "per_event";
+  if (!["per_event", "per_head", "per_dish", "per_day"].includes(priceUnit)) return { error: "Choose a valid price unit." };
+  if (pricingMode === "range" && priceAmount > priceMaxAmount) return { error: "The maximum price must be at least the minimum." };
   const body = {
     name,
     description: field(form, "included") || undefined,
-    pricingMode: priceAmount > 0 ? ("fixed" as const) : ("quote" as const),
-    ...(priceAmount > 0 && { priceAmount }),
+    pricingMode,
+    ...(pricingMode !== "on_request" && { priceAmount }),
+    ...(pricingMode === "range" && { priceMaxAmount }),
+    ...(pricingMode !== "on_request" && { priceUnit }),
   };
   try {
     if (packageId && UUID.test(packageId)) await send(`/api/vendors/${vendorId}/packages/${packageId}`, "PATCH", body);
@@ -318,77 +342,32 @@ export async function removeAvailability(vendorId: string, availId: string): Pro
   return {};
 }
 
-/* ------------------------------------------------------------------ */
-/* Bookings                                                            */
-/* ------------------------------------------------------------------ */
-
-const VENDOR_TRANSITIONS = ["accepted", "rejected", "completed", "cancelled"];
-
-export async function changeBookingStatus(_prev: PartnerState, form: FormData): Promise<PartnerState> {
-  const bookingId = field(form, "bookingId");
-  const status = field(form, "status");
-  if (!VENDOR_TRANSITIONS.includes(status)) return { error: "Unknown booking action." };
-  const demo = badId(bookingId);
-  if (demo) return demo;
-  try {
-    await send(`/api/bookings/${bookingId}/transition`, "POST", { status, reason: field(form, "reason") || undefined });
-  } catch (err) {
-    return { error: describeApiError(err) };
+export async function respondToManagedRequest(_prev: PartnerState, form: FormData): Promise<PartnerState> {
+  const itemId = field(form, "itemId");
+  if (!UUID.test(itemId)) return { error: "This request could not be found." };
+  const available = field(form, "available");
+  if (available !== "true" && available !== "false") return { error: "Choose whether you are available." };
+  const rawPrice = field(form, "price");
+  const price = rawPrice ? Number(rawPrice.replace(/,/g, "").trim()) : undefined;
+  if (available === "false" && price !== undefined) return { error: "Leave the price blank when you are not available." };
+  if (price !== undefined && (!Number.isFinite(price) || price < 0 || price > Number.MAX_SAFE_INTEGER / 100)) {
+    return { error: "Enter a valid vendor cost." };
   }
-  refreshPartner();
-  const done: Record<string, string> = {
-    accepted: "Booking accepted. The client can now pay the protected advance.",
-    rejected: "Booking declined.",
-    completed: "Marked completed. The client can now leave a review.",
-    cancelled: "Booking cancelled.",
-  };
-  return { info: done[status] };
-}
-
-/* ------------------------------------------------------------------ */
-/* Quotes                                                              */
-/* ------------------------------------------------------------------ */
-
-export type QuoteInput = {
-  lines: { label: string; amount: number }[];
-  inclusions: string;
-  validUntil: string;
-  advancePct: number;
-  terms: string;
-};
-
-/** POST /api/bookings/inquiries/:inquiryId/quotes. Demo request ids are not sent anywhere. */
-export async function sendQuote(requestId: string, input: QuoteInput): Promise<PartnerState> {
-  const lines = input.lines.filter((l) => l.amount > 0);
-  if (lines.length === 0) return { error: "Add at least one line item with an amount." };
-  if (!UUID.test(requestId)) return { info: "Demo request — nothing was sent to the API." };
-
-  const items = lines.map((l, i) => {
-    const minor = Math.round(l.amount) * 100;
-    return { label: l.label.trim() || `Item ${i + 1}`, quantity: 1, unitAmount: minor, amount: minor };
-  });
-  const expires = Date.parse(input.validUntil);
-  const terms = [
-    input.inclusions && `Includes: ${input.inclusions}`,
-    `Protected advance: ${Math.min(100, Math.max(0, Math.round(input.advancePct)))}%`,
-    input.terms,
-  ]
-    .filter(Boolean)
-    .join(". ")
-    .slice(0, 2000);
   try {
-    await send(`/api/bookings/inquiries/${requestId}/quotes`, "POST", {
-      subtotalAmount: items.reduce((n, i) => n + i.amount, 0),
-      currency: "PKR",
-      ...(Number.isFinite(expires) && expires > Date.now() && { expiresAt: new Date(expires).toISOString() }),
-      terms,
-      items,
+    await api(`/api/vendor/requests/${itemId}/respond`, {
+      method: "POST",
+      auth: "required",
+      body: {
+        available: available === "true",
+        ...(price === undefined ? {} : { priceMinor: Math.round(price * 100) }),
+        ...(field(form, "note") ? { note: field(form, "note") } : {}),
+      },
     });
   } catch (err) {
     return { error: describeApiError(err) };
   }
-  refreshPartner();
-  return {};
+  revalidatePath("/partner", "layout");
+  return { info: "Your response was sent to the Mehflix team." };
 }
 
 /* ------------------------------------------------------------------ */

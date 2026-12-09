@@ -1,73 +1,61 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BoxField, Card, PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
-import { Chip } from "@/components/partner";
-import { BookingProgress } from "@/components/partner/booking-actions";
-import { isApiId, loadBooking } from "@/lib/api/partner";
-import { pkr } from "@/lib/cn";
-import { bookingStatusLabel } from "@/lib/mock-partner";
-
-const ref = (id: string) => (isApiId(id) ? id.slice(0, 8).toUpperCase() : id);
+import { EmptyState, PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/partner/load-error";
+import { getManagedVendorBookings, loadOrError } from "@/lib/api/vendor-portal";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
-  return { title: `Booking #${ref((await params).id)} · Partner workspace · MEHFLIX` };
+  return { title: `Mehflix booking · ${(await params).id.slice(0, 8)} · MEHFLIX` };
 }
 
 export default async function BookingDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const loaded = await loadBooking(id);
-  if (!loaded) notFound();
-  const b = loaded.data;
-  const live = loaded.source === "api";
+  const result = await loadOrError(getManagedVendorBookings);
+  if (!result.ok) return <LoadError message={result.error} />;
+  const booking = result.data.find((entry) => entry.id === id);
+  if (!booking) notFound();
+  const money = booking.vendorCostMinor === null
+    ? "Not recorded"
+    : `PKR ${Math.round(Number(booking.vendorCostMinor) / 100).toLocaleString("en-PK")}`;
   return (
     <>
-    <DataSourceBadge loaded={loaded} />
-    <div className="relative">
-      <Chip className="mb-4 sm:hidden">{bookingStatusLabel[b.status]}</Chip>
       <PageHeader
-        crumbs={[{ label: "Bookings", href: "/partner/bookings" }, { label: `#${ref(b.id)}` }]}
-        title={`Booking #${ref(b.id)}`}
-        subtitle={`${b.event} · ${b.date}${b.isoDate ? ` ${b.isoDate.slice(0, 4)}` : ""}`}
-        className="mb-6 sm:mb-8"
+        crumbs={[{ label: "Bookings", href: "/partner/bookings" }, { label: "Booking details" }]}
+        title={booking.eventType?.name ?? "Event booking"}
+        subtitle={`${new Date(booking.startsAt).toLocaleString("en-PK", { dateStyle: "full", timeStyle: "short", timeZone: "Asia/Karachi" })} · ${booking.city ?? "Location to be confirmed"}`}
       />
-      <BookingProgress status={b.status} bookingId={b.id} whatsapp={b.mobile} live={live} />
-
-      <div className="mt-5 grid items-stretch gap-5 lg:grid-cols-[1.4fr_1fr]">
-        <Card title="Event and payment">
-          <div className="flex flex-col gap-3">
-            <BoxField label="Venue">{b.venue || b.city || "Not provided yet"}</BoxField>
-            <BoxField label="Quote total">{pkr(b.total)}</BoxField>
-            <BoxField label="Protected advance paid">{b.advance ? pkr(b.advance) : "Not paid yet"}</BoxField>
-          </div>
-        </Card>
-        <Card title="Client contact" className="flex flex-col" bodyClassName="flex flex-1 flex-col">
-          <div className="flex flex-col gap-3">
-            <BoxField label={b.client ?? "Client"}>{b.company ?? (b.client ? "Private client" : "Contact details aren’t shared yet")}</BoxField>
-            <BoxField label="Mobile">
-              {b.mobile ? (
-                <a href={`tel:${b.mobile.replace(/\s/g, "")}`} className="underline-offset-4 hover:underline">
-                  {b.mobile}
+      <div className="grid items-start gap-5 lg:grid-cols-2">
+        <section className="border border-line bg-white p-4">
+          <h2 className="font-bold">Event information</h2>
+          <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div><dt className="text-sm text-muted">Customer</dt><dd>{booking.customerFirstName ?? "Customer"}</dd></div>
+            <div><dt className="text-sm text-muted">Guests</dt><dd>{booking.guestCount ?? "Not specified"}</dd></div>
+            <div><dt className="text-sm text-muted">Package</dt><dd>{booking.package?.name ?? "Service"}</dd></div>
+            <div><dt className="text-sm text-muted">Status</dt><dd className="capitalize">{booking.status}</dd></div>
+            <div><dt className="text-sm text-muted">Your agreed vendor cost</dt><dd className="font-bold">{money}</dd></div>
+          </dl>
+        </section>
+        <section className="border border-line bg-white p-4">
+          <h2 className="font-bold">Mehflix event manager</h2>
+          {booking.eventManager ? (
+            <div className="mt-3 space-y-2">
+              <p>{booking.eventManager.name ?? "Assigned event manager"}</p>
+              {booking.eventManager.phone && (
+                <a href={`tel:${booking.eventManager.phone}`} className="inline-flex min-h-11 items-center underline underline-offset-4">
+                  {booking.eventManager.phone}
                 </a>
-              ) : (
-                "Not shared yet"
               )}
-            </BoxField>
-          </div>
-          {b.mobile && (
-            <a
-              href={`https://wa.me/${b.mobile.replace(/\D/g, "")}`}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-14 hidden min-h-11 w-60 items-center justify-center rounded-ctl border-[1.5px] border-ink bg-white px-6 text-sm font-bold hover:bg-paper sm:inline-flex"
-            >
-              Chat on WhatsApp
-            </a>
+            </div>
+          ) : (
+            <p className="mt-3 text-muted">An event manager has not been assigned yet.</p>
           )}
-        </Card>
+        </section>
       </div>
-
-      <StateStrip empty="No bookings information yet" error="Couldn’t load bookings" />
-    </div>
+      <p className="mt-5 text-sm text-muted">Customer contact details and the customer price are kept private by Mehflix.</p>
+      <Link href="/partner/call-sheets" className="mt-5 inline-flex min-h-11 items-center font-bold underline underline-offset-4">
+        View call sheets
+      </Link>
+      <EmptyState className="mt-5" title="Managed by Mehflix" body="Contact the event manager above for event-day coordination. Vendors do not contact customers directly." />
     </>
   );
 }

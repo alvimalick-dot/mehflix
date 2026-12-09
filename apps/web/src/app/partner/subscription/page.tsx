@@ -1,24 +1,28 @@
-import { PageHeader, StateStrip } from "@/components/ui";
-import { DataSourceBadge } from "@/components/ui/data-source";
+import { EmptyState, PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/partner/load-error";
 import { PlanCards } from "@/components/partner/plans";
-import { load } from "@/lib/api/load";
-import { demoPlansView, getPlans } from "@/lib/api/partner";
+import { getVendorSubscriptionPlans, loadOrError } from "@/lib/api/vendor-portal";
 
 export const metadata = { title: "Subscription · Partner workspace · MEHFLIX" };
 
 export default async function SubscriptionPage() {
-  // Plans are public config; there is no purchase / current-subscription endpoint yet.
-  const loaded = await load(getPlans, demoPlansView);
+  const result = await loadOrError(getVendorSubscriptionPlans);
+  if (!result.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Subscription" }, { label: "Partner" }]} title="Subscription plans" />
+        <LoadError message={result.error} />
+      </>
+    );
+  }
   return (
     <>
-      <DataSourceBadge loaded={loaded} />
       <PageHeader
         crumbs={[{ label: "Subscription" }, { label: "Partner" }]}
-        title="Grow your business"
-        subtitle="List for free. Upgrade for tools or promote your listing for a campaign."
+        title="Subscription plans"
+        subtitle="Current plans published by Mehflix."
       />
-      <PlanCards plans={loaded.data} />
-      <StateStrip empty="No subscription information yet" error="Couldn’t load subscription" />
+      {result.data.length ? <PlanCards plans={result.data} /> : <EmptyState title="No subscription plans available" body="Check again later or contact the Mehflix team." />}
     </>
   );
 }
