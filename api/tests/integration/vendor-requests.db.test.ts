@@ -12,6 +12,8 @@ const enabled = process.env.RUN_DB_TESTS === "1";
 const skipReason = "set RUN_DB_TESTS=1 and start the local database to run vendor request integration tests";
 const prisma = new PrismaClient();
 const tag = randomUUID().slice(0, 8);
+// Unique per run: the seeded coordinator already owns +923001234567 and phone numbers are unique.
+const managerPhone = `+92301${String(Date.now()).slice(-7)}`;
 
 let server: Server | undefined;
 let baseUrl = "";
@@ -52,7 +54,7 @@ before(async () => {
     prisma.user.create({ data: { email: `vendor-a-${tag}@test.local`, authUserId: randomUUID() } }),
     prisma.user.create({ data: { email: `vendor-b-${tag}@test.local`, authUserId: randomUUID() } }),
     prisma.user.create({ data: { email: `secret-surname-${tag}@test.local`, phone: `+92300${tag.padEnd(7, "0").slice(0, 7)}`, authUserId: randomUUID() } }),
-    prisma.user.create({ data: { email: `manager-${tag}@test.local`, phone: "+923001234567" } }),
+    prisma.user.create({ data: { email: `manager-${tag}@test.local`, phone: managerPhone } }),
   ]);
   ownerA = a;
   ownerB = b;
@@ -208,7 +210,7 @@ describe("managed vendor requests", { skip: !enabled ? skipReason : false }, () 
     assert.doesNotMatch(bookingsText, /HiddenSurname|secret-surname|agreedAmount|8888888|9999999|margin/i);
     assert.match(bookingsText, /456000|123000/);
     assert.match(bookingsText, /Event Manager/);
-    assert.match(bookingsText, /\+923001234567/);
+    assert.ok(bookingsText.includes(managerPhone), "event manager phone is shown to the vendor");
   });
 
   test("responds with vendor cost, notifies the team, and rejects replaced or accepted items", async () => {
