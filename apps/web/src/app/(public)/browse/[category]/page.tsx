@@ -62,7 +62,7 @@ export default async function CategoryPage({ params }: { params: Promise<{ categ
         height={251}
         priority
         sizes="(min-width: 1280px) 1200px, 100vw"
-        className="aspect-[16/9] w-full object-cover sm:aspect-[1280/251]"
+        className="aspect-video w-full object-cover sm:aspect-1280/251"
       />
 
       <section aria-labelledby="featured" className="mt-10 md:mt-12">

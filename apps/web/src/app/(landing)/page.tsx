@@ -50,7 +50,7 @@ export default async function LandingPage() {
         {/* Hero + start */}
         <section className="relative overflow-hidden bg-ink text-white">
           <Image src="/images/landing-stage.jpg" alt="" fill priority sizes="100vw" className="object-cover opacity-35" />
-          <div className="relative mx-auto max-w-320 px-5 py-16 md:px-10 md:py-24">
+          <div className="relative mx-auto max-w-7xl px-5 py-16 md:px-10 md:py-24">
             <Display as="h1" className="max-w-3xl text-[2.5rem] leading-[1.05] text-white md:text-[4rem]">
               Plan your event. We handle the rest.
             </Display>
@@ -121,7 +121,7 @@ export default async function LandingPage() {
           </div>
         </section>
 
-        <div className="mx-auto grid max-w-320 gap-16 px-5 py-14 md:px-10 md:py-20">
+        <div className="mx-auto grid max-w-7xl gap-16 px-5 py-14 md:px-10 md:py-20">
           {/* How it works */}
           <section aria-labelledby="how">
             <Display as="h2" className="text-[2rem]">
@@ -147,7 +147,7 @@ export default async function LandingPage() {
               <ul className="mt-6 grid grid-cols-2 gap-3 md:grid-cols-4">
                 {cats.data.map((c) => (
                   <li key={c.slug}>
-                    <Link href={`/browse/${c.uiSlug}`} className="group relative block aspect-[4/3] overflow-hidden bg-ink">
+                    <Link href={`/browse/${c.uiSlug}`} className="group relative block aspect-4/3 overflow-hidden bg-ink">
                       <Image src={categoryCopy(c.uiSlug, c.name).hero} alt="" fill sizes="(min-width: 768px) 300px, 50vw" className="object-cover opacity-70 transition-opacity group-hover:opacity-50" />
                       <span className="absolute inset-x-3 bottom-3 font-display text-[1.4rem] leading-tight text-white">{c.name}</span>
                     </Link>

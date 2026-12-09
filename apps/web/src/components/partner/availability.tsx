@@ -201,7 +201,7 @@ export function Availability({
             </div>
           </div>
 
-          <table className="mt-4 w-full table-fixed border-separate border-spacing-1 sm:border-spacing-[3px]">
+          <table className="mt-4 w-full table-fixed border-separate border-spacing-1 sm:border-spacing-0.75">
             <caption className="sr-only">{monthLabel}: booked and blocked dates</caption>
             <thead>
               <tr>

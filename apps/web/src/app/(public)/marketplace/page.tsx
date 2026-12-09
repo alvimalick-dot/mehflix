@@ -42,7 +42,7 @@ export default async function MarketplacePage() {
               return (
                 <li key={c.slug}>
                   <Link href={`/browse/${c.uiSlug}`} className="group block border border-line bg-white hover:border-ink">
-                    <Image src={copy.hero} alt="" width={400} height={160} className="aspect-[5/2] w-full object-cover" />
+                    <Image src={copy.hero} alt="" width={400} height={160} className="aspect-5/2 w-full object-cover" />
                     <span className="block p-3">
                       <span className="block font-bold group-hover:underline">{copy.name}</span>
                       <span className="mt-1 block text-sm text-muted">{c.description ?? copy.intro}</span>

@@ -20,7 +20,7 @@ export async function PublicHeader() {
   const count = plan?.items.length ?? 0;
   return (
     <header className="border-b border-line bg-white">
-      <div className="mx-auto flex h-18 max-w-320 items-center gap-6 px-5 md:px-10">
+      <div className="mx-auto flex h-18 max-w-7xl items-center gap-6 px-5 md:px-10">
         <Logo />
         <nav aria-label="Main" className="mx-auto hidden items-center gap-10 text-sm font-bold md:flex">
           <details className="group relative">
@@ -66,7 +66,7 @@ export async function PublicHeader() {
 export function PublicFooter() {
   return (
     <footer className="bg-ink text-white">
-      <div className="mx-auto max-w-320 px-5 py-8 md:px-10">
+      <div className="mx-auto max-w-7xl px-5 py-8 md:px-10">
         <Logo inverted />
         <nav aria-label="Footer" className="mt-4 flex flex-wrap gap-x-8 gap-y-2 text-sm font-bold">
           <Link href="/browse/sound-and-lights">Explore categories</Link>
@@ -86,7 +86,7 @@ export function PublicShell({ children }: { children: React.ReactNode }) {
         Skip to content
       </a>
       <PublicHeader />
-      <main id="main" className="mx-auto w-full max-w-320 flex-1 px-5 py-8 md:px-10 md:py-10">
+      <main id="main" className="mx-auto w-full max-w-7xl flex-1 px-5 py-8 md:px-10 md:py-10">
         {children}
       </main>
       <PublicFooter />

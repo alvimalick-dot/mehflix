@@ -21,7 +21,7 @@ export function VendorCard({ vendor, headingLevel = "h3" }: { vendor: Vendor; he
         width={640}
         height={266}
         sizes="(min-width: 1024px) 400px, 100vw"
-        className="aspect-[12/5] w-full object-cover"
+        className="aspect-12/5 w-full object-cover"
       />
       <div className="flex flex-1 flex-col p-4">
         <H className="font-display text-[1.4rem] leading-tight">

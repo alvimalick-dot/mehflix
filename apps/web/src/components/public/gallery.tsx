@@ -18,7 +18,7 @@ export function Gallery({ images, name }: { images: string[]; name: string }) {
         height={476}
         priority
         sizes="(min-width: 1024px) 880px, 100vw"
-        className="aspect-[4/3] w-full object-cover sm:aspect-[881/318]"
+        className="aspect-4/3 w-full object-cover sm:aspect-881/318"
       />
       <p
         aria-live="polite"
