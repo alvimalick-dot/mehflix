@@ -2,6 +2,7 @@ import { Router } from "express";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { prisma } from "../../config/prisma";
 import { bookingAmountPercent, planRefundRules } from "../plans/plan.common";
+import { listPlans as listSubscriptionPlans } from "../subscriptions/subscription.service";
 
 const router = Router();
 
@@ -31,8 +32,9 @@ router.get("/event-types", asyncHandler(async (_req, res) => {
   }));
 }));
 
+// Prices are BigInt in the database; the subscriptions serializer turns them into strings.
 router.get("/subscription-plans", asyncHandler(async (_req, res) => {
-  res.json(await prisma.subscriptionPlan.findMany({ where: { isActive: true }, orderBy: { priceAmount: "asc" } }));
+  res.json(await listSubscriptionPlans());
 }));
 
 /** Plan cancellation rules shown to customers before they pay or cancel. */

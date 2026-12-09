@@ -12,7 +12,6 @@ import { OtpInput } from "@/components/ui/otp-input";
 export function SignInForm({ next, initialMode = "login" }: { next?: string; initialMode?: "login" | "signup" }) {
   const [method, setMethod] = useState<"phone" | "email">("phone");
   const [emailMode, setEmailMode] = useState<"login" | "signup">(initialMode);
-  const [role, setRole] = useState<"customer" | "vendor">("customer");
 
   const [otpState, sendCode, sending] = useActionState<AuthState, FormData>(requestOtp, {});
   const [verifyState, verify, verifying] = useActionState<AuthState, FormData>(verifyOtp, {});
@@ -20,8 +19,6 @@ export function SignInForm({ next, initialMode = "login" }: { next?: string; ini
   const [signupState, signup, signingUp] = useActionState<AuthState, FormData>(register, {});
 
   const codeSent = Boolean(otpState.otpSent || verifyState.otpSent);
-  // Phone sign-up always creates a customer account in the API, so suppliers sign up with email.
-  const supplierNeedsEmail = method === "phone" && role === "vendor";
 
   const phoneError = otpState.error ?? verifyState.error;
   const emailError = emailMode === "login" ? loginState.error : signupState.error;
@@ -125,35 +122,30 @@ export function SignInForm({ next, initialMode = "login" }: { next?: string; ini
         )}
       </div>
 
-      <fieldset className="mt-10">
-        <legend className="text-lg md:text-xl">How will you use MEHFLIX?</legend>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2" onChange={(e) => setRole((e.target as HTMLInputElement).value as typeof role)}>
-          <ChoiceCard
-            name="role"
-            value="customer"
-            title="Planning an event"
-            description="Find and book verified vendors."
-            defaultChecked
-          />
-          <ChoiceCard name="role" value="vendor" title="Supplying events" description="List your business for free." />
-        </div>
-        {supplierNeedsEmail && (
-          <p className="mt-3 text-sm text-muted">
-            New business accounts are created with email for now.{" "}
-            <button
-              type="button"
-              className="font-bold text-ink underline"
-              onClick={() => {
-                setMethod("email");
-                setEmailMode("signup");
-              }}
-            >
-              Sign up with email
-            </button>
-            . Already listed? Log in with your mobile number as usual.
-          </p>
-        )}
-      </fieldset>
+      {method === "email" && emailMode === "signup" ? (
+        // Only a new account needs to choose: logging in already knows who you are.
+        <fieldset className="mt-10">
+          <legend className="text-lg md:text-xl">How will you use MEHFLIX?</legend>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <ChoiceCard name="role" value="customer" title="Planning an event" description="Pick vendors and let our team book them." defaultChecked />
+            <ChoiceCard name="role" value="vendor" title="Supplying events" description="List your business for free." />
+          </div>
+        </fieldset>
+      ) : (
+        <p className="mt-8 text-sm text-muted">
+          Run an event business?{" "}
+          <button
+            type="button"
+            className="min-h-11 font-bold text-ink underline"
+            onClick={() => {
+              setMethod("email");
+              setEmailMode("signup");
+            }}
+          >
+            List it with an email account
+          </button>
+        </p>
+      )}
 
       {method === "phone" ? (
         <Button type="submit" formAction={verify} loading={verifying} loadingLabel="Checking…" className="mt-6 w-full sm:max-w-111.75">
