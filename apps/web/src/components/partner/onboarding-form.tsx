@@ -30,12 +30,11 @@ type Option = { slug: string; name: string };
  * Desktop shows every section at once (two panels); phones walk through
  * three steps. The step is mirrored in ?step=N so it can be linked to.
  *
- * Live (signed in): submitting saves the vendor draft, uploads picked files straight to signed
- * storage URLs, then submits the application. Demo: it only walks to the verification screen.
+ * Submitting saves the vendor draft, uploads picked files straight to signed storage URLs,
+ * then submits the application.
  */
 export function OnboardingForm({
   initialStep,
-  live,
   vendorId: initialVendorId,
   defaults,
   categories,
@@ -43,7 +42,6 @@ export function OnboardingForm({
   uploaded,
 }: {
   initialStep: number;
-  live: boolean;
   vendorId: string | null;
   defaults: OnboardingDefaults;
   categories: (Option & { subtypes: Option[] })[];
@@ -95,10 +93,6 @@ export function OnboardingForm({
     e.preventDefault();
     if (step < 3 && window.matchMedia("(max-width: 1023px)").matches) {
       go(step + 1);
-      return;
-    }
-    if (!live) {
-      router.push("/partner/verification?status=submitted");
       return;
     }
     const form = new FormData(e.currentTarget);
@@ -192,7 +186,7 @@ export function OnboardingForm({
         </Card>
 
         <Card title="Verification documents" className="flex flex-col max-lg:border-0 max-lg:bg-transparent max-lg:[&>div:first-child]:hidden" bodyClassName={cn("max-lg:p-0 flex-1 flex-col", step === 3 ? "flex" : "hidden lg:flex")}>
-          <DocumentUploader live={live} uploaded={uploaded} progress={progress} onChange={setPending} />
+          <DocumentUploader uploaded={uploaded} progress={progress} onChange={setPending} />
           {error && (
             <p role="alert" className="mt-4 border-[1.5px] border-error bg-rev-pink p-3 font-bold text-error">
               {error}

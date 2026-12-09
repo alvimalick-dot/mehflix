@@ -1,19 +1,23 @@
 import { redirect } from "next/navigation";
-import { StateStrip } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { Availability } from "@/components/partner/availability";
-import { load } from "@/lib/api/load";
-import { demoCalendarView, getCalendar } from "@/lib/api/partner";
+import { loadOrError } from "@/lib/api/load";
+import { getCalendar } from "@/lib/api/partner";
 
 export const metadata = { title: "Availability · Partner workspace · MEHFLIX" };
 
 export default async function CalendarPage() {
-  const loaded = await load(getCalendar, demoCalendarView, { needsAuth: true });
+  const loaded = await loadOrError(getCalendar, { signInNext: "/partner/calendar" });
+  if (!loaded.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Availability" }, { label: "Partner" }]} title="Availability" />
+        <LoadError message={loaded.message} retryHref="/partner/calendar" />
+      </>
+    );
+  }
   if (!loaded.data) redirect("/partner/onboarding");
   const c = loaded.data;
-  return (
-    <>
-      <Availability live={loaded.source === "api"} vendorId={c.vendorId} start={c.start} booked={c.booked} blocked={c.blocked} />
-      <StateStrip empty="No calendar information yet" error="Couldn’t load calendar" />
-    </>
-  );
+  return <Availability vendorId={c.vendorId} start={c.start} booked={c.booked} blocked={c.blocked} />;
 }

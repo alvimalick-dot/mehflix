@@ -1,16 +1,10 @@
-import { PageHeader, StateStrip } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { OnboardingForm, type OnboardingDefaults } from "@/components/partner/onboarding-form";
 import type { DocSlotId } from "@/components/partner/documents";
-import { load } from "@/lib/api/load";
+import { loadOrError } from "@/lib/api/load";
 import { getSessionUser } from "@/lib/api/session";
-import {
-  demoCategoryOptions,
-  demoCityOptions,
-  demoProfile,
-  getMyVendor,
-  getOnboardingOptions,
-  type PartnerProfile,
-} from "@/lib/api/partner";
+import { getMyVendor, getOnboardingOptions, type PartnerProfile } from "@/lib/api/partner";
 
 export const metadata = { title: "List your business · Partner workspace · MEHFLIX" };
 
@@ -40,28 +34,32 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   const { step } = await searchParams;
   const n = Math.min(3, Math.max(1, Number(step) || 1));
   const [loaded, user] = await Promise.all([
-    load(
+    loadOrError(
       async () => {
         const [profile, options] = await Promise.all([getMyVendor(), getOnboardingOptions()]);
         return { profile, ...options };
       },
-      () => ({ profile: demoProfile(), categories: demoCategoryOptions, cities: demoCityOptions }),
-      { needsAuth: true },
+      { signInNext: "/partner/onboarding" },
     ),
     getSessionUser(),
   ]);
-  const live = loaded.source === "api";
+  if (!loaded.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Verification", href: "/partner/verification" }, { label: "Partner" }]} title="List your business" />
+        <LoadError message={loaded.message} retryHref="/partner/onboarding" />
+      </>
+    );
+  }
   const { profile, categories, cities } = loaded.data;
-  const defaults = live
-    ? defaultsFor(profile)
-    : { ...defaultsFor(profile), phone: "321 555 0182" };
+  const defaults = defaultsFor(profile);
   const uploaded: Partial<Record<DocSlotId, string>> = {};
   for (const d of profile?.documents ?? []) {
     const slot = SLOT_FOR_KIND[d.kind];
     if (slot && !uploaded[slot]) uploaded[slot] = `${d.label} · ${d.reviewStatus === "pending" ? "Pending review" : d.reviewStatus.replace(/_/g, " ")}`;
   }
   // POST /api/vendors requires the vendor role; phone-code sign-up always creates customer accounts.
-  const customerOnly = live && !profile && user && !user.roles.includes("vendor");
+  const customerOnly = !profile && user && !user.roles.includes("vendor");
 
   return (
     <>
@@ -80,14 +78,12 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
       <OnboardingForm
         key={n}
         initialStep={n}
-        live={live}
-        vendorId={live ? (profile?.id ?? null) : null}
+        vendorId={profile?.id ?? null}
         defaults={defaults}
         categories={categories}
         cities={cities}
         uploaded={uploaded}
       />
-      <StateStrip empty="No verification information yet" error="Couldn’t load verification" />
     </>
   );
 }

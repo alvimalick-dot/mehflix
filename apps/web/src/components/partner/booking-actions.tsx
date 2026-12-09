@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
 import { Button } from "@/components/ui";
 import { changeBookingStatus, type PartnerState } from "@/app/actions/partner";
 import { cn } from "@/lib/cn";
@@ -17,32 +17,29 @@ const CLOSED: Partial<Record<BookingStatus, string>> = {
 
 /**
  * Timeline + vendor actions (accept / decline a request, mark completed).
- * Live: each action is a booking transition through the API. Demo: completion is local only.
+ * Each action is a booking transition through the API.
  */
 export function BookingProgress({
   status,
   bookingId,
   whatsapp,
-  live,
 }: {
   status: BookingStatus;
   bookingId: string;
   whatsapp?: string;
-  live: boolean;
 }) {
-  const [demoDone, setDemoDone] = useState(false);
   const [state, action, pending] = useActionState(changeBookingStatus, {} as PartnerState);
   const reached = REACHED[status];
-  const done = status === "completed" || (!live && demoDone);
+  const done = status === "completed";
   const last = done ? 3 : reached;
   const closed = CLOSED[status];
   const canComplete = status === "paid";
 
   return (
     <>
-      <form action={live ? action : undefined} className="flex flex-wrap gap-3 sm:absolute sm:right-0 sm:top-13">
+      <form action={action} className="flex flex-wrap gap-3 sm:absolute sm:right-0 sm:top-13">
         <input type="hidden" name="bookingId" value={bookingId} />
-        {status === "requested" && live ? (
+        {status === "requested" ? (
           <>
             <Button type="submit" name="status" value="accepted" className="w-full sm:w-52" loading={pending} loadingLabel="Saving…">
               Accept booking
@@ -53,10 +50,9 @@ export function BookingProgress({
           </>
         ) : (
           <Button
-            type={live ? "submit" : "button"}
+            type="submit"
             name="status"
             value="completed"
-            onClick={live ? undefined : () => setDemoDone(true)}
             disabled={done || !canComplete || Boolean(closed)}
             loading={pending}
             loadingLabel="Saving…"
@@ -79,11 +75,6 @@ export function BookingProgress({
         {!done && !closed && !canComplete && status !== "requested" && (
           <p id={`${bookingId}-why`} className="w-full text-sm text-muted sm:w-52">
             Available once the advance is paid.
-          </p>
-        )}
-        {status === "requested" && !live && (
-          <p id={`${bookingId}-why`} className="w-full text-sm text-muted sm:w-52">
-            Accept the request to continue.
           </p>
         )}
         {state.error && (

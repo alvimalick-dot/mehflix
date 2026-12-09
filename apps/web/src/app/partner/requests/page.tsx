@@ -1,24 +1,28 @@
-import { PageHeader, StateStrip } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { RequestInbox } from "@/components/partner";
-import { requestsLoaded } from "@/lib/api/partner";
-import { partnerRequests } from "@/lib/mock-partner";
+import { loadOrError } from "@/lib/api/load";
+import { getVendorRequests } from "@/lib/api/partner";
 
 export const metadata = { title: "Requests · Partner workspace · MEHFLIX" };
 
-export default function RequestsPage() {
-  // No vendor request inbox endpoint exists yet, so this screen stays on demo data.
-  const loaded = requestsLoaded(partnerRequests);
-  const open = partnerRequests.length + 5;
-  const awaiting = partnerRequests.filter((r) => r.status === "new").length + 1;
+export default async function RequestsPage() {
+  const loaded = await loadOrError(getVendorRequests, { signInNext: "/partner/requests" });
+  const header = (subtitle?: string) => <PageHeader crumbs={[{ label: "Requests" }, { label: "Partner" }]} title="Requests" subtitle={subtitle} />;
+  if (!loaded.ok) {
+    return (
+      <>
+        {header()}
+        <LoadError message={loaded.message} retryHref="/partner/requests" />
+      </>
+    );
+  }
+  const requests = loaded.data;
+  const awaiting = requests.filter((r) => r.status === "new").length;
   return (
     <>
-      <PageHeader
-        crumbs={[{ label: "Requests" }, { label: "Partner" }]}
-        title="Requests"
-        subtitle={`${open} open requests · ${awaiting} awaiting a reply`}
-      />
-      <RequestInbox selected={partnerRequests[0]!} phoneView="list" />
-      <StateStrip empty="No requests information yet" error="Couldn’t load requests" />
+      {header(`${requests.length} ${requests.length === 1 ? "request" : "requests"} · ${awaiting} awaiting a quote`)}
+      <RequestInbox requests={requests} selected={requests[0]} phoneView="list" />
     </>
   );
 }

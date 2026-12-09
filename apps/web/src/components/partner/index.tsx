@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { BoxField, ButtonLink, Card, Display, TrustBand, type Tier } from "@/components/ui";
+import { BoxField, ButtonLink, Card, Display, EmptyState, TrustBand, type Tier } from "@/components/ui";
 import type { Revision } from "@/components/ui/production";
 import { cn, pkr, pkrDelta } from "@/lib/cn";
-import { partnerRequests, requestStatusLabel, tierNotes } from "@/lib/mock-partner";
+import { requestStatusLabel, tierNotes } from "@/lib/partner-ui";
 import type { PartnerRequest } from "@/lib/types/partner";
 
 /** Small rev-blue chip used above titles on mobile ("Step 1 of 3", "Action required"). */
@@ -69,10 +69,10 @@ export function InkPanel({
 }
 
 /** Request list with the active item outlined. */
-export function RequestList({ activeId, className }: { activeId?: string; className?: string }) {
+export function RequestList({ requests, activeId, className }: { requests: PartnerRequest[]; activeId?: string; className?: string }) {
   return (
     <ul className={cn("flex flex-col gap-3", className)}>
-      {partnerRequests.map((r) => (
+      {requests.map((r) => (
         <li key={r.id}>
           <RequestItem request={r} active={r.id === activeId} />
         </li>
@@ -96,7 +96,8 @@ function RequestItem({ request: r, active }: { request: PartnerRequest; active: 
         {r.event}
       </span>
       <span className="mt-0.5 block text-[15px] tnum">
-        <span className="font-bold">{requestStatusLabel[r.status]}</span> · {r.city} · {r.date} · {r.guests} guests
+        <span className="font-bold">{requestStatusLabel[r.status]}</span> · {r.date}
+        {r.session && ` · ${r.session}`}
       </span>
     </Link>
   );
@@ -208,32 +209,38 @@ export function BoxSelect({
 export function RequestDetail({ request: r, className }: { request: PartnerRequest; className?: string }) {
   return (
     <div className={cn("flex flex-col gap-3", className)}>
-      <BoxField label="Client and venue">
-        {r.client} · {r.venue}
+      {r.session && <BoxField label="Session">{r.session}</BoxField>}
+      <BoxField label="Venue">{r.venue || "Not set yet"}</BoxField>
+      {r.packageName && <BoxField label="Package">{r.packageName}</BoxField>}
+      <BoxField label="Message from the client">
+        <span className="whitespace-pre-line">{r.message || "No message"}</span>
       </BoxField>
-      {r.lines.map((l) => (
-        <BoxField key={l.activity} label={`${l.activity} · ${l.time}`}>
-          {l.need}
-        </BoxField>
-      ))}
-      <BoxField label="Requested budget">{r.budget}</BoxField>
-      {r.attachment && (
-        <BoxField label="Attachment">
-          <a href="#" className="underline-offset-4 hover:underline">
-            {r.attachment}
-          </a>
-        </BoxField>
-      )}
     </div>
   );
 }
 
 /** Desktop: list beside the selected request. Phone: list only, or detail only. */
-export function RequestInbox({ selected, phoneView }: { selected: PartnerRequest; phoneView: "list" | "detail" }) {
+export function RequestInbox({
+  requests,
+  selected,
+  phoneView,
+}: {
+  requests: PartnerRequest[];
+  selected?: PartnerRequest;
+  phoneView: "list" | "detail";
+}) {
+  if (!selected) {
+    return (
+      <EmptyState
+        title="No quote requests yet"
+        body="When a client asks you for a quote, it appears here."
+      />
+    );
+  }
   return (
     <div className="grid items-stretch gap-5 lg:grid-cols-[1fr_1.85fr]">
       <Card title="All requests" className={cn(phoneView === "detail" && "max-sm:hidden")}>
-        <RequestList activeId={selected.id} />
+        <RequestList requests={requests} activeId={selected.id} />
       </Card>
       <Card
         title={selected.event}
@@ -241,7 +248,7 @@ export function RequestInbox({ selected, phoneView }: { selected: PartnerRequest
         bodyClassName="flex flex-1 flex-col"
       >
         <p className="-mt-2 mb-4 text-sm text-muted tnum">
-          {requestStatusLabel[selected.status]} · {selected.date} · {selected.guests} guests
+          {requestStatusLabel[selected.status]} · {selected.date}
         </p>
         <RequestDetail request={selected} />
         <div className="mt-10 flex flex-wrap justify-end gap-3 lg:mt-auto lg:pt-16">

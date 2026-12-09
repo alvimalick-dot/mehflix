@@ -1,16 +1,16 @@
 /**
  * Partner (vendor) workspace data: the vendor's own profile, bookings, availability,
- * earnings, notifications and plans. Adapters map API JSON into the shapes the
- * partner screens already render (`lib/mock-partner.ts`), so the UI survives API changes.
+ * earnings, notifications, plans and quote requests. Adapters map API JSON into the shapes
+ * in `lib/types/partner.ts`, so the UI survives API changes.
  *
  * Server-only (imports the API client, which reads the session cookie).
  */
 import type { Tier } from "@/components/ui";
 import { pkr } from "@/lib/cn";
-import { bookingById, demoCalendar, demoMedia, demoPackages, earnings as demoEarnings, earningsMonths, partner, partnerMonths, partnerNotifications, partnerStats, plans as demoPlans, verificationDocs } from "@/lib/mock-partner";
-import type { BookingStatus, DayRange, PartnerBooking, PartnerMedia, PartnerPackage, VerificationStatus } from "@/lib/types/partner";
+import type { BookingStatus, DayRange, PartnerBooking, PartnerMedia, PartnerPackage, PartnerRequest, PlanView, VerificationStatus } from "@/lib/types/partner";
 import { api, ApiError } from "./client";
-import { listOf, load, pick, rupees, type Loaded } from "./load";
+import { loadDetail } from "./host";
+import { listOf, pick, rupees } from "./load";
 import { getCities } from "./marketplace";
 
 type Raw = Record<string, unknown>;
@@ -22,7 +22,7 @@ type Raw = Record<string, unknown>;
 const TZ = "Asia/Karachi";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** API records use UUIDs; demo records use readable ids like "MF-204". */
+/** API records use UUIDs. */
 export const isApiId = (id: string) => UUID.test(id);
 
 /** Calendar day in Pakistan time, "YYYY-MM-DD". */
@@ -204,34 +204,6 @@ export function toPartnerProfile(v: Raw): PartnerProfile {
   };
 }
 
-export function demoProfile(): PartnerProfile {
-  return {
-    id: "demo-vendor",
-    slug: "sonic-craft-pk",
-    name: partner.name,
-    city: partner.city,
-    citySlug: "lahore",
-    category: partner.category,
-    categorySlug: "sound_lights",
-    subtype: partner.subtype,
-    subtypeSlug: "pa_system",
-    phone: partner.phone,
-    description: partner.description,
-    addressLine: "",
-    fields: { serviceCities: partner.cities, serviceRadius: partner.radius, capacityNotes: `PA capacity: 800 indoors / 1,200 outdoors\n${partner.crew}` },
-    tier: "listed",
-    verificationStatus: "under_review",
-    verification: "review",
-    verificationEvents: [],
-    documents: verificationDocs
-      .filter((d) => d.file)
-      .map((d, i) => ({ id: `doc-${i}`, kind: i === 0 ? "id" : "business_reg", label: d.label, reviewStatus: "pending" })),
-    packages: demoPackages,
-    media: demoMedia,
-    suspended: false,
-  };
-}
-
 /** The signed-in vendor's own profile. Null when the user has no vendor profile yet (API 404). */
 export async function getMyVendor(): Promise<PartnerProfile | null> {
   try {
@@ -265,22 +237,6 @@ export async function getCategoryOptions(): Promise<CategoryOption[]> {
     };
   });
 }
-
-export const demoCategoryOptions: CategoryOption[] = [
-  {
-    slug: "sound_lights",
-    name: "Sound & lights",
-    subtypes: [
-      { slug: "pa_system", name: "Live production" },
-      { slug: "dj", name: "DJ and party sound" },
-      { slug: "conference", name: "Conference AV" },
-    ],
-  },
-  { slug: "venues", name: "Venue", subtypes: [] },
-  { slug: "stage_decor", name: "Stage & decor", subtypes: [] },
-  { slug: "catering", name: "Catering", subtypes: [] },
-];
-export const demoCityOptions: CityOption[] = ["Lahore", "Islamabad", "Rawalpindi", "Karachi"].map((n) => ({ slug: n.toLowerCase(), name: n }));
 
 export async function getOnboardingOptions(): Promise<{ categories: CategoryOption[]; cities: CityOption[] }> {
   const [categories, cities] = await Promise.all([getCategoryOptions(), getCities()]);
@@ -346,33 +302,7 @@ export async function getVendorBooking(id: string): Promise<LiveBooking> {
   return toPartnerBooking((pick<Raw>(res, "data", "booking") ?? res) as Raw);
 }
 
-const MISSING = Symbol("missing");
-
-/**
- * Load one record by id for a dynamic route. API ids go to the API; when the API answers 404/400
- * (or the id is a demo id) the demo record with that id is shown. Null → the page should 404.
- */
-export async function loadById<T>(id: string, fetchById: (id: string) => Promise<T>, demoById: (id: string) => T | undefined): Promise<Loaded<T> | null> {
-  const loaded = await load<T | typeof MISSING>(
-    async () => {
-      try {
-        return await fetchById(id);
-      } catch (err) {
-        if (err instanceof ApiError && (err.status === 404 || err.status === 400)) return MISSING;
-        throw err;
-      }
-    },
-    () => demoById(id) ?? MISSING,
-    { needsAuth: true },
-  );
-  if (loaded.data === MISSING) {
-    const demo = demoById(id);
-    return demo === undefined ? null : { data: demo, source: "demo", reason: "Not found in the API — showing demo data." };
-  }
-  return loaded as Loaded<T>;
-}
-
-export const loadBooking = (id: string) => loadById<PartnerBooking>(id, getVendorBooking, bookingById);
+export const loadBooking = (id: string) => loadDetail<PartnerBooking>(id, getVendorBooking, `/partner/bookings/${id}`);
 
 /* ------------------------------------------------------------------ */
 /* Dashboard                                                           */
@@ -383,28 +313,16 @@ export type DashboardView = {
   city: string;
   today: string;
   listing: string;
-  plan: string;
   nextEvent?: { id: string; label: string };
-  stats: { newRequests: number; pendingQuotes: number; upcomingEvents: number; avgResponse: string };
+  stats: { newRequests: number; pendingQuotes: number; upcomingEvents: number; bookingRequests: number };
   months: { label: string; a: number; b: number }[];
 };
-
-export const demoDashboard = (): DashboardView => ({
-  name: partner.name,
-  city: partner.city,
-  today: partner.today,
-  listing: "Verified",
-  plan: partner.plan,
-  nextEvent: { id: "MF-204", label: "Brand Futures 2027 · 18 February" },
-  stats: partnerStats,
-  months: partnerMonths,
-});
 
 /** Null when the signed-in user has no vendor profile yet. */
 export async function getDashboard(): Promise<DashboardView | null> {
   const profile = await getMyVendor();
   if (!profile) return null;
-  const bookings = await getVendorBookings();
+  const [bookings, requests] = await Promise.all([getVendorBookings(), getVendorRequests()]);
   const today = karachiDay(new Date());
   const upcoming = bookings
     .filter((b) => (b.status === "accepted" || b.status === "paid") && b.isoDate >= today)
@@ -419,15 +337,13 @@ export async function getDashboard(): Promise<DashboardView | null> {
     city: profile.city,
     today: fmt(new Date(), { weekday: "long", day: "numeric", month: "long", year: "numeric" }).replace(/^(\w+) /, "$1, "),
     listing: verificationLabel[profile.verification],
-    // No endpoint returns the vendor's subscription yet.
-    plan: partner.plan,
     nextEvent: next ? { id: next.id, label: `${next.event} · ${next.date}` } : undefined,
     stats: {
-      // Direct booking requests awaiting accept/decline (the API has no vendor quote-request inbox).
-      newRequests: bookings.filter((b) => b.status === "requested").length,
-      pendingQuotes: partnerStats.pendingQuotes, // no endpoint
+      newRequests: requests.filter((r) => r.status === "new").length,
+      pendingQuotes: requests.filter((r) => r.status === "sent").length,
       upcomingEvents: upcoming.length,
-      avgResponse: partnerStats.avgResponse, // no endpoint
+      // Direct booking requests awaiting accept/decline.
+      bookingRequests: bookings.filter((b) => b.status === "requested").length,
     },
     months,
   };
@@ -445,8 +361,6 @@ export type EarningsView = {
   paidAdvances: number;
   months: { label: string; a: number; b: number }[];
 };
-
-export const demoEarningsView = (): EarningsView => ({ ...demoEarnings, months: earningsMonths });
 
 export async function getEarnings(): Promise<EarningsView> {
   const [res, bookings] = await Promise.all([
@@ -480,13 +394,11 @@ export async function getEarnings(): Promise<EarningsView> {
 /* ------------------------------------------------------------------ */
 
 export type CalendarView = {
-  vendorId?: string;
+  vendorId: string;
   start: { year: number; month: number };
   booked: DayRange[];
   blocked: DayRange[];
 };
-
-export const demoCalendarView = (): CalendarView => ({ ...demoCalendar });
 
 export function toBlock(a: Raw): DayRange | null {
   const id = pick<string>(a, "id");
@@ -590,13 +502,9 @@ export async function getNotifications(): Promise<PartnerNotification[]> {
   });
 }
 
-export const demoNotifications = (): PartnerNotification[] => partnerNotifications;
-
 /* ------------------------------------------------------------------ */
 /* Subscription plans                                                  */
 /* ------------------------------------------------------------------ */
-
-export type PlanView = (typeof demoPlans)[number];
 
 function planFeatures(ent: unknown): string[] {
   if (!ent || typeof ent !== "object") return [];
@@ -614,30 +522,57 @@ export async function getPlans(): Promise<PlanView[]> {
   const list = listOf<Raw>(res)
     .map((p) => ({ p, price: rupees(pick(p, "priceAmount", "price")) }))
     .sort((a, b) => a.price - b.price);
-  if (list.length === 0) throw new Error("No subscription plans");
   return list.map(({ p, price }, i) => {
     const name = pick<string>(p, "name") ?? "Plan";
-    // No endpoint returns the vendor's current subscription; the free plan is the default for every vendor.
-    const current = price === 0;
+    // No endpoint returns the vendor's current subscription or sells one yet.
     return {
       id: pick<string>(p, "code", "id") ?? name,
       name,
       price: price === 0 ? "PKR 0" : `${pkr(price)} / month`,
       features: planFeatures(pick(p, "entitlements")),
-      cta: current ? "Current plan" : `Upgrade to ${name}`,
-      current,
+      cta: price === 0 ? "Free" : "Upgrades not available yet",
+      current: false,
       dark: i === 1,
     };
   });
 }
 
-export const demoPlansView = (): PlanView[] => demoPlans;
-
 /* ------------------------------------------------------------------ */
-/* Requests (no API inbox yet)                                         */
+/* Quote requests (API "inquiries")                                    */
 /* ------------------------------------------------------------------ */
 
-/** The API has no endpoint that lists quote requests / inquiries for a vendor, so requests stay on demo data. */
-export function requestsLoaded<T>(data: T): Loaded<T> {
-  return { data, source: "demo", reason: "The API has no vendor request inbox yet — showing demo data." };
+export function toPartnerRequest(q: Raw): PartnerRequest {
+  const id = pick<string>(q, "id");
+  if (!id) throw new Error("Inquiry without id");
+  const startsAt = validDate(pick(q, "eventSession.startsAt"));
+  // Quotes arrive newest first; revisions read oldest first.
+  const quotes = [...(pick<Raw[]>(q, "quotes") ?? [])].reverse();
+  const revisions: PartnerRequest["revisions"] = [];
+  quotes.forEach((r, i) => {
+    const price = rupees(pick(r, "subtotalAmount"));
+    const prev = revisions[i - 1];
+    revisions.push({ n: i + 1, price, delta: prev ? price - prev.price : undefined, terms: pick<string>(r, "terms") });
+  });
+  return {
+    id,
+    event: pick<string>(q, "eventSession.event.title", "quoteRequest.title") ?? "Quote request",
+    session: pick<string>(q, "eventSession.name") ?? "",
+    venue: pick<string>(q, "eventSession.venueText") ?? "",
+    date: startsAt ? dayMonth(startsAt) : "Date to be confirmed",
+    status: revisions.length > 0 || pick(q, "status") === "responded" ? "sent" : "new",
+    message: pick<string>(q, "quoteRequest.message") ?? "",
+    packageName: pick<string>(q, "package.name"),
+    revisions,
+  };
+}
+
+/** GET /api/bookings/inquiries: quote requests sent to the signed-in vendor, newest first. */
+export async function getVendorRequests(): Promise<PartnerRequest[]> {
+  const res = await api<unknown>("/api/bookings/inquiries", { auth: "required" });
+  return listOf<Raw>(res).map(toPartnerRequest);
+}
+
+/** One request by id (the API has no single-inquiry endpoint, so it is found in the list). Null means 404. */
+export async function getVendorRequest(id: string): Promise<PartnerRequest | null> {
+  return (await getVendorRequests()).find((r) => r.id === id) ?? null;
 }

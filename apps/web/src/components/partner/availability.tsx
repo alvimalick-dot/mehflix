@@ -27,17 +27,15 @@ function rangeText(r: DayRange) {
 
 /**
  * Month availability grid with booked days (from confirmed bookings) and blocked ranges.
- * Live: blocking / unblocking writes blackout availability through the API. Demo: local only.
+ * Blocking / unblocking writes blackout availability through the API.
  */
 export function Availability({
-  live,
   vendorId,
   start,
   booked: bookedRanges,
   blocked: initialBlocks,
 }: {
-  live: boolean;
-  vendorId?: string;
+  vendorId: string;
   start: { year: number; month: number };
   booked: DayRange[];
   blocked: DayRange[];
@@ -48,7 +46,7 @@ export function Availability({
   const [formOpen, setFormOpen] = useState(false);
   const [from, setFrom] = useState(10);
   const [to, setTo] = useState(11);
-  const [reason, setReason] = useState("Equipment maintenance");
+  const [reason, setReason] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, startSaving] = useTransition();
 
@@ -89,12 +87,6 @@ export function Availability({
     }
     const range: DayRange = { id: `local-${Date.now()}`, from: dayKey(y, m, a), to: dayKey(y, m, b), label: reason || "Unavailable" };
     const done = `Blocked ${a === b ? a : `${a}–${b}`} ${monthName}.`;
-    if (!live || !vendorId) {
-      setBlocks((bs) => [...bs, range]);
-      setNotice(done);
-      setFormOpen(false);
-      return;
-    }
     startSaving(async () => {
       const res = await addBlackout(vendorId, range.from, range.to, reason);
       if (res.error) {
@@ -110,11 +102,6 @@ export function Availability({
 
   function unblock(b: DayRange) {
     const done = `Unblocked ${rangeText(b)}.`;
-    if (!live || !vendorId) {
-      setBlocks((bs) => bs.filter((x) => x !== b));
-      setNotice(done);
-      return;
-    }
     startSaving(async () => {
       const res = await removeAvailability(vendorId, b.id);
       if (res.error) {

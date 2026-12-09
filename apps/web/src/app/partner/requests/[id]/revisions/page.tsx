@@ -1,19 +1,29 @@
-import { notFound } from "next/navigation";
-import { ButtonLink, PageHeader, StateStrip } from "@/components/ui";
+import { notFound, redirect } from "next/navigation";
+import { ButtonLink, EmptyState, PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
 import { QuoteStack } from "@/components/ui/production";
 import { RevisionHistory } from "@/components/partner";
-import { requestsLoaded } from "@/lib/api/partner";
-import { partner, quoteRevisions, requestById } from "@/lib/mock-partner";
+import { loadOrError } from "@/lib/api/load";
+import { getMyVendor, getVendorRequest } from "@/lib/api/partner";
 
-export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
-  const r = requestById((await params).id);
-  return { title: `Quote revision history · ${r?.event ?? "Request"} · MEHFLIX` };
-}
+export const metadata = { title: "Quote revision history · Partner workspace · MEHFLIX" };
 
 export default async function RevisionsPage({ params }: { params: Promise<{ id: string }> }) {
-  const r = requestById((await params).id);
+  const { id } = await params;
+  const loaded = await loadOrError(() => Promise.all([getVendorRequest(id), getMyVendor()]), { signInNext: `/partner/requests/${id}/revisions` });
+  if (!loaded.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Requests", href: "/partner/requests" }, { label: "Revision history" }]} title="Quote revision history" />
+        <LoadError message={loaded.message} retryHref={`/partner/requests/${id}/revisions`} />
+      </>
+    );
+  }
+  const [r, vendor] = loaded.data;
+  if (!vendor) redirect("/partner/onboarding");
   if (!r) notFound();
-  const latest = quoteRevisions[quoteRevisions.length - 1]!;
+  const revisions = r.revisions;
+  const latest = revisions[revisions.length - 1];
   return (
     <>
       <PageHeader
@@ -23,27 +33,32 @@ export default async function RevisionsPage({ params }: { params: Promise<{ id: 
           { label: "Revision history" },
         ]}
         title="Quote revision history"
-        subtitle={`Quote ${r.quoteId} · ${r.event}`}
+        subtitle={r.event}
       />
-      <div className="grid items-start gap-8 lg:grid-cols-[1fr_1.2fr]">
-        <section aria-label="Revisions">
-          <RevisionHistory revisions={quoteRevisions} detailed />
-          <p className="mt-6 text-muted">
-            Revision {latest.n} is the latest. The previous papers stay in this history.
-          </p>
-          <ButtonLink href={`/partner/requests/${r.id}/quote`} variant="secondary" className="mt-8 w-full sm:w-56">
-            Back to quote
-          </ButtonLink>
-        </section>
-        <QuoteStack
-          vendor={partner.name}
-          scope="PA, microphones, lighting and crew"
-          meta={[r.event, r.date, "30% protected advance"]}
-          revisions={quoteRevisions}
-          className="hidden lg:block"
+      {!latest ? (
+        <EmptyState
+          title="No quotes sent yet"
+          body="Quotes you send for this request appear here, oldest first."
+          action={<ButtonLink href={`/partner/requests/${r.id}/quote`}>Send a quote</ButtonLink>}
         />
-      </div>
-      <StateStrip empty="No revisions yet" error="Couldn’t load revisions" />
+      ) : (
+        <div className="grid items-start gap-8 lg:grid-cols-[1fr_1.2fr]">
+          <section aria-label="Revisions">
+            <RevisionHistory revisions={revisions} detailed />
+            <p className="mt-6 text-muted">Revision {latest.n} is the latest. The previous papers stay in this history.</p>
+            <ButtonLink href={`/partner/requests/${r.id}/quote`} variant="secondary" className="mt-8 w-full sm:w-56">
+              Revise quote
+            </ButtonLink>
+          </section>
+          <QuoteStack
+            vendor={vendor.name}
+            scope={r.session || r.event}
+            meta={[r.event, r.date, ...(latest.terms ? [latest.terms] : [])]}
+            revisions={revisions}
+            className="hidden lg:block"
+          />
+        </div>
+      )}
     </>
   );
 }

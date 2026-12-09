@@ -1,10 +1,11 @@
 import Link from "next/link";
-import { PageHeader, StateStrip } from "@/components/ui";
-import { load } from "@/lib/api/load";
+import { PageHeader } from "@/components/ui";
+import { LoadError } from "@/components/ui/load-error";
+import { loadOrError } from "@/lib/api/load";
 import { getVendorBookings } from "@/lib/api/partner";
 import { cn, pkr } from "@/lib/cn";
-import { bookingStatusLabel, partnerBookings } from "@/lib/mock-partner";
-import type { BookingStatus, PartnerBooking } from "@/lib/types/partner";
+import { bookingStatusLabel } from "@/lib/partner-ui";
+import type { BookingStatus } from "@/lib/types/partner";
 
 export const metadata = { title: "Bookings · Partner workspace · MEHFLIX" };
 
@@ -42,7 +43,15 @@ export default async function BookingsPage({
   searchParams: Promise<{ status?: string; sort?: string; page?: string }>;
 }) {
   const sp = await searchParams;
-  const loaded = await load<PartnerBooking[]>(getVendorBookings, partnerBookings, { needsAuth: true });
+  const loaded = await loadOrError(getVendorBookings, { signInNext: "/partner/bookings" });
+  if (!loaded.ok) {
+    return (
+      <>
+        <PageHeader crumbs={[{ label: "Bookings" }, { label: "Partner" }]} title="Bookings" />
+        <LoadError message={loaded.message} retryHref="/partner/bookings" />
+      </>
+    );
+  }
   const status = FILTERS.some((f) => f.id === sp.status) ? (sp.status as (typeof FILTERS)[number]["id"]) : "all";
   const sort = sp.sort === "desc" ? "desc" : "asc";
   const matching = loaded.data
@@ -102,7 +111,7 @@ export default async function BookingsPage({
         </div>
 
         {rows.length === 0 ? (
-          <p className="mt-6 border border-line bg-white p-4 text-muted">No bookings with this status.</p>
+          <p className="mt-6 border border-line bg-white p-4 text-muted">{loaded.data.length === 0 ? "No bookings yet." : "No bookings with this status."}</p>
         ) : (
           <>
             {/* Desktop / tablet table */}
@@ -195,7 +204,6 @@ export default async function BookingsPage({
         </nav>
       </section>
 
-      <StateStrip empty="No bookings information yet" error="Couldn’t load bookings" />
     </>
   );
 }

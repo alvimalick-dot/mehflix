@@ -4,21 +4,20 @@ export type VerificationStatus = "draft" | "review" | "rejected" | "more-info" |
 
 export type RequestStatus = "new" | "sent";
 
+/** A quote request sent to this vendor (API "inquiry"). */
 export type PartnerRequest = {
   id: string;
   event: string;
-  client: string;
-  company: string;
-  city: string;
+  /** Session / sitting name, when the request is tied to one. */
+  session: string;
   venue: string;
   date: string;
-  shortDate: string;
-  guests: number;
   status: RequestStatus;
-  budget: string;
-  lines: { activity: string; time: string; need: string }[];
-  attachment?: string;
-  quoteId: string;
+  /** The client's message. */
+  message: string;
+  packageName?: string;
+  /** Quotes sent so far, oldest first. */
+  revisions: { n: number; price: number; delta?: number; terms?: string }[];
 };
 
 export type QuoteLine = { id: string; label: string; amount: number };
