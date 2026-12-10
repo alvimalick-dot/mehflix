@@ -38,7 +38,7 @@ export default async function BookingsPage() {
                   {booking.city ? ` · ${booking.city}` : ""}
                   {booking.guestCount ? ` · ${booking.guestCount} guests` : ""}
                 </p>
-                <p className="mt-3 text-sm">Vendor cost: {money(booking.vendorCostMinor)} · {booking.status}</p>
+                <p className="mt-3 text-sm">Your payout: {money(booking.vendorCostMinor)} · {booking.status}</p>
               </Link>
             </li>
           ))}

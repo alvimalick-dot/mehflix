@@ -182,15 +182,17 @@ export type TeamPlan = {
     };
     package: { id: string; name: string } | null;
     session: { id: string; name: string; startsAt: string } | null;
-    vendorCostMinor: string | null;
+    /** The vendor's own price for this job (the most the customer can be charged). */
+    vendorPriceMinor: string | null;
+    commissionBps: number | null;
     costNotes: string | null;
     bookings: { id: string; status: string }[];
   }[];
   proposals: ProposalView[];
   money: {
-    vendorCostTotalMinor: string;
     latestProposalTotalMinor: string | null;
-    marginMinor: string | null;
+    commissionMinor: string | null;
+    vendorPayoutTotalMinor: string | null;
     bookingAmountPercent: number;
     bookingAmountMinor: string | null;
     payments: { id: string; amount: string; status: string; provider: string; createdAt: string; refunded: string }[];

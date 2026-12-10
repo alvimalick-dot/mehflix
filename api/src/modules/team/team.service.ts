@@ -12,7 +12,7 @@ import { BadRequestError, NotFoundError, UnprocessableError } from "../../lib/er
 import { notify } from "../../lib/notify";
 import { audit } from "../../lib/audit";
 import { recomputeVendorRanking } from "../vendors/ranking.service";
-import { bookingAmountPercent, isTeamMember, percentOf, setPlanStatus } from "../plans/plan.common";
+import { bookingAmountPercent, commissionOf, isTeamMember, percentOf, setPlanStatus } from "../plans/plan.common";
 
 const teamPlanInclude = {
   customer: { select: { id: true, email: true, phone: true, profile: { select: { displayName: true } } } },
@@ -30,7 +30,7 @@ const teamPlanInclude = {
     include: {
       vendor: {
         select: {
-          id: true, slug: true, businessName: true, phone: true, addressLine: true,
+          id: true, slug: true, businessName: true, phone: true, addressLine: true, commissionBps: true,
           owner: { select: { email: true, phone: true } },
           category: { select: { slug: true, name: true } },
           packages: { where: { isActive: true, deletedAt: null }, select: { id: true, name: true, pricingMode: true, priceAmount: true, priceMaxAmount: true, priceUnit: true } },
@@ -54,7 +54,7 @@ const s = (v: bigint | null | undefined) => (v === null || v === undefined ? nul
 async function toTeamPlan(p: TeamPlan) {
   const pct = await bookingAmountPercent();
   const latest = p.proposals[0];
-  const costTotal = p.items.reduce((sum, it) => sum + (it.cost?.vendorCostMinor ?? 0n), 0n);
+  const commissionTotal = latest ? latest.lines.reduce((sum, l) => sum + (l.commissionMinor ?? 0n), 0n) : null;
   return {
     id: p.id,
     status: p.status,
@@ -95,7 +95,9 @@ async function toTeamPlan(p: TeamPlan) {
       },
       package: it.package,
       session: it.eventSession,
-      vendorCostMinor: s(it.cost?.vendorCostMinor),
+      /** The vendor's own price for this job (what a customer would pay going direct). */
+      vendorPriceMinor: s(it.cost?.vendorCostMinor),
+      commissionBps: it.vendor.commissionBps,
       costNotes: it.cost?.notes ?? null,
       bookings: it.bookings,
     })),
@@ -106,17 +108,25 @@ async function toTeamPlan(p: TeamPlan) {
       totalMinor: pr.totalMinor.toString(),
       validUntil: pr.validUntil,
       message: pr.message,
+      // Counter-offers were removed; kept for proposals made before that.
       counterAmountMinor: s(pr.counterAmountMinor),
       counterMessage: pr.counterMessage,
       counteredAt: pr.counteredAt,
       acceptedAt: pr.acceptedAt,
       createdAt: pr.createdAt,
-      lines: pr.lines.map((l) => ({ planItemId: l.planItemId, priceMinor: l.priceMinor.toString() })),
+      lines: pr.lines.map((l) => ({
+        planItemId: l.planItemId,
+        priceMinor: l.priceMinor.toString(),
+        commissionBps: l.commissionBps,
+        commissionMinor: s(l.commissionMinor),
+        vendorPayoutMinor: l.commissionMinor === null ? null : (l.priceMinor - l.commissionMinor).toString(),
+      })),
     })),
     money: {
-      vendorCostTotalMinor: costTotal.toString(),
       latestProposalTotalMinor: s(latest?.totalMinor),
-      marginMinor: latest ? (latest.totalMinor - costTotal).toString() : null,
+      /** Mehflix's earnings on the latest proposal: the sum of its line commissions. */
+      commissionMinor: s(commissionTotal),
+      vendorPayoutTotalMinor: latest && commissionTotal !== null ? (latest.totalMinor - commissionTotal).toString() : null,
       bookingAmountPercent: pct,
       bookingAmountMinor: latest ? percentOf(latest.totalMinor, pct).toString() : null,
       payments: p.payments.map((x) => ({ id: x.id, amount: x.amount.toString(), status: x.status, provider: x.provider, createdAt: x.createdAt, refunded: x.refunds.reduce((a, r) => a + r.amount, 0n).toString() })),
@@ -299,9 +309,13 @@ export async function sendProposal(actorId: string, planId: string, input: { lin
     const item = plan.items.find((i) => i.id === line.planItemId);
     if (!item) throw new BadRequestError("A proposal line points at a vendor that isn't in this plan.");
     if (item.vendorStatus !== "confirmed") throw new UnprocessableError(`Confirm ${item.vendor.businessName} with the vendor before proposing a price.`);
-    const cost = item.cost?.vendorCostMinor;
-    if (cost !== undefined && BigInt(line.priceMinor) < cost) {
-      throw new UnprocessableError(`The price for ${item.vendor.businessName} is below what the vendor costs us.`);
+    // Never more than the vendor's own price: customers pay the direct price or less.
+    const vendorPrice = item.cost?.vendorCostMinor;
+    if (vendorPrice !== undefined && vendorPrice > 0n && BigInt(line.priceMinor) > vendorPrice) {
+      throw new UnprocessableError(`The price for ${item.vendor.businessName} is above the vendor's own price. Mehflix never charges more than going direct.`);
+    }
+    if (item.vendor.commissionBps === null) {
+      throw new UnprocessableError(`${item.vendor.businessName} has no commission set. Ask a super admin to set one before proposing.`);
     }
   }
   const total = input.lines.reduce((sum, l) => sum + BigInt(l.priceMinor), 0n);
@@ -320,7 +334,13 @@ export async function sendProposal(actorId: string, planId: string, input: { lin
         validUntil,
         message: input.message ?? null,
         createdByUserId: actorId,
-        lines: { create: input.lines.map((l) => ({ planItemId: l.planItemId, priceMinor: BigInt(l.priceMinor) })) },
+        lines: {
+          create: input.lines.map((l) => {
+            const bps = plan.items.find((i) => i.id === l.planItemId)!.vendor.commissionBps!;
+            const price = BigInt(l.priceMinor);
+            return { planItemId: l.planItemId, priceMinor: price, commissionBps: bps, commissionMinor: commissionOf(price, bps) };
+          }),
+        },
       },
     });
     await setPlanStatus(tx, plan, "proposal_sent", actorId, `proposal v${version}`, plan.assignedCoordinatorId ? {} : { coordinator: { connect: { id: actorId } } });

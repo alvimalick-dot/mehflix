@@ -184,7 +184,7 @@ export async function sendPlan(_prev: FormState, _form: FormData): Promise<FormS
 }
 
 /* ------------------------------------------------------------------ */
-/* After sending: talk to the team, negotiate, pay, cancel, review      */
+/* After sending: talk to the team, accept, pay, cancel, review        */
 /* ------------------------------------------------------------------ */
 
 function planPath(planId: string) {
@@ -206,23 +206,6 @@ export async function sendPlanMessage(_prev: FormState, form: FormData): Promise
   const body = text(form, "body");
   if (!body) return { error: "Write a message first." };
   const res = await call(`${planPath(planId)}/messages`, { body: body.slice(0, 4000) }, "Sent to the Mehflix team.");
-  revalidatePath(`/host/plans/${planId}`);
-  return res;
-}
-
-export async function counterProposal(_prev: FormState, form: FormData): Promise<FormState> {
-  const planId = text(form, "planId");
-  const proposalId = text(form, "proposalId");
-  const amount = Number(text(form, "amount").replace(/[^\d]/g, ""));
-  const total = Number(text(form, "totalMinor"));
-  if (!UUID.test(proposalId)) return { error: "This proposal can’t be answered." };
-  if (!Number.isInteger(amount) || amount <= 0) return { error: "Enter the total you’d like to pay, in rupees." };
-  if (Number.isFinite(total) && amount * 100 >= total) return { error: "Your offer should be lower than the proposed total." };
-  const res = await call(
-    `${planPath(planId)}/proposals/${proposalId}/counter`,
-    { amountMinor: amount * 100, message: text(form, "message").slice(0, 2000) || undefined },
-    "Your offer was sent. The team will reply here.",
-  );
   revalidatePath(`/host/plans/${planId}`);
   return res;
 }

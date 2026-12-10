@@ -14,7 +14,6 @@ const FILTERS: { label: string; status?: PlanStatus }[] = [
   { label: "New", status: "submitted" },
   { label: "In review", status: "in_review" },
   { label: "Proposal sent", status: "proposal_sent" },
-  { label: "Counter-offers", status: "negotiating" },
   { label: "Awaiting payment", status: "accepted" },
   { label: "Booked", status: "booked" },
 ];

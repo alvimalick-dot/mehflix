@@ -329,7 +329,7 @@ export async function postCustomerMessage(userId: string, planId: string, body: 
 }
 
 // ---------------------------------------------------------------------------
-// Proposals: counter-offer and accept
+// Proposals: accept (no counter-offers: Mehflix offers the direct price or lower)
 // ---------------------------------------------------------------------------
 
 function latestOpenProposal(plan: CustomerPlan, proposalId: string) {
@@ -342,23 +342,6 @@ function latestOpenProposal(plan: CustomerPlan, proposalId: string) {
     throw new UnprocessableError("This proposal has expired. Ask our team for an updated one.");
   }
   return proposal;
-}
-
-export async function counterProposal(userId: string, planId: string, proposalId: string, input: { amountMinor: number; message?: string }) {
-  const plan = await loadOwnPlan(userId, planId);
-  const proposal = latestOpenProposal(plan, proposalId);
-  if (BigInt(input.amountMinor) >= proposal.totalMinor) {
-    throw new BadRequestError("A counter-offer should be below the proposed total. To agree, accept the proposal.");
-  }
-  await prisma.$transaction(async (tx) => {
-    await tx.proposal.update({
-      where: { id: proposal.id },
-      data: { status: "countered", counterAmountMinor: BigInt(input.amountMinor), counterMessage: input.message ?? null, counteredAt: new Date() },
-    });
-    await setPlanStatus(tx, plan, "negotiating", userId, "customer counter-offer");
-  });
-  await notifyTeam(plan, "team.plan_countered", { proposalId });
-  return reload(userId, planId);
 }
 
 export async function acceptProposal(userId: string, planId: string, proposalId: string) {
@@ -414,6 +397,7 @@ export async function payBookingAmount(userId: string, planId: string, idempoten
   const firstSession = plan.event.sessions[0];
   if (!firstSession) throw new UnprocessableError("This plan has no event days.");
   const priceOf = new Map(proposal.lines.map((l) => [l.planItemId, l.priceMinor]));
+  const lineOf = new Map(proposal.lines.map((l) => [l.planItemId, l]));
 
   // Check before charging so a vendor who became busy never leads to a charge.
   for (const it of items) {
@@ -462,6 +446,8 @@ export async function payBookingAmount(userId: string, planId: string, idempoten
             timezone: s.timezone,
             status: "paid",
             agreedAmount: priceOf.get(it.id) ?? 0n,
+            commissionBps: lineOf.get(it.id)?.commissionBps ?? null,
+            commissionMinor: lineOf.get(it.id)?.commissionMinor ?? null,
             currency: proposal.currency,
             depositAmount: 0n,
           },

@@ -71,7 +71,7 @@ test("guest builds a plan, sends it, team prices it, customer accepts and pays",
   await page.goto("/plan");
   await expect(page.getByText("No vendors yet")).toBeVisible();
 
-  // 5. Team: confirm the vendor with a cost, then send a proposal.
+  // 5. Team: confirm the vendor with its own price, then propose at or below it.
   const teamCtx = await browser.newContext();
   await signIn(teamCtx, tokens!.coordinator, base);
   const team = await teamCtx.newPage();
@@ -80,7 +80,7 @@ test("guest builds a plan, sends it, team prices it, customer accepts and pays",
   await team.getByRole("button", { name: "Assign" }).click();
   await expect(team.getByText("Assigned.")).toBeVisible();
   await team.getByLabel("Vendor answer").selectOption("confirmed");
-  await team.getByLabel("Vendor cost (PKR)").fill("400000");
+  await team.getByLabel(/Vendor.s own price \(PKR\)/).fill("480000");
   await team.getByRole("button", { name: "Save" }).click();
   await expect(team.getByText("Saved.")).toBeVisible();
   await team.reload();
@@ -88,11 +88,12 @@ test("guest builds a plan, sends it, team prices it, customer accepts and pays",
   await team.getByRole("button", { name: "Send proposal" }).click();
   await expect(team.getByText("Proposal sent to the customer.")).toBeVisible();
 
-  // 6. Customer: sees per-item price + total, never the vendor cost; accepts and pays.
+  // 6. Customer: sees per-item price + total, never the vendor's own price or commission; accepts and pays.
   await page.goto(planUrl);
   await expect(page.getByRole("heading", { name: "Your price proposal" })).toBeVisible();
   await expect(page.getByText("PKR 450,000").first()).toBeVisible();
-  await expect(page.getByText("PKR 400,000")).toHaveCount(0);
+  await expect(page.getByText("PKR 480,000")).toHaveCount(0);
+  await expect(page.getByText(/commission/i)).toHaveCount(0);
   await page.getByRole("button", { name: "Accept and book" }).click();
   await expect(page).toHaveURL(/\/pay$/);
   await expect(page.getByText("Test payment: no money is charged.")).toBeVisible();

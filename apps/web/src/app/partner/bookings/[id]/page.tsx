@@ -14,9 +14,8 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
   if (!result.ok) return <LoadError message={result.error} />;
   const booking = result.data.find((entry) => entry.id === id);
   if (!booking) notFound();
-  const money = booking.vendorCostMinor === null
-    ? "Not recorded"
-    : `PKR ${Math.round(Number(booking.vendorCostMinor) / 100).toLocaleString("en-PK")}`;
+  const pkr = (minor: string | null) => (minor === null ? "Not recorded" : `PKR ${Math.round(Number(minor) / 100).toLocaleString("en-PK")}`);
+  const money = pkr(booking.vendorCostMinor);
   return (
     <>
       <PageHeader
@@ -32,7 +31,13 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
             <div><dt className="text-sm text-muted">Guests</dt><dd>{booking.guestCount ?? "Not specified"}</dd></div>
             <div><dt className="text-sm text-muted">Package</dt><dd>{booking.package?.name ?? "Service"}</dd></div>
             <div><dt className="text-sm text-muted">Status</dt><dd className="capitalize">{booking.status}</dd></div>
-            <div><dt className="text-sm text-muted">Your agreed vendor cost</dt><dd className="font-bold">{money}</dd></div>
+            {booking.priceMinor !== null && (
+              <>
+                <div><dt className="text-sm text-muted">Booking price</dt><dd>{pkr(booking.priceMinor)}</dd></div>
+                <div><dt className="text-sm text-muted">Mehflix commission</dt><dd>{pkr(booking.commissionMinor)}</dd></div>
+              </>
+            )}
+            <div><dt className="text-sm text-muted">Your payout</dt><dd className="font-bold">{money}</dd></div>
           </dl>
         </section>
         <section className="border border-line bg-white p-4">

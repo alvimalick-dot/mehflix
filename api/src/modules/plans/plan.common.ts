@@ -52,6 +52,21 @@ export async function bookingAmountPercent(): Promise<number> {
   return Math.min(100, Math.max(0, pct));
 }
 
+/**
+ * What Mehflix owes the vendor for a managed booking: the price minus the commission
+ * snapshot. Bookings made before commissions existed fall back to the cost the team
+ * recorded for the vendor.
+ */
+export function vendorPayoutOf(b: { agreedAmount: bigint; commissionMinor: bigint | null; legacyCost?: bigint | null }): bigint | null {
+  if (b.commissionMinor !== null) return b.agreedAmount - b.commissionMinor;
+  return b.legacyCost ?? null;
+}
+
+/** Mehflix's commission on a price, rounded down to the paisa (bps: 1250 = 12.5%). */
+export function commissionOf(price: bigint, bps: number): bigint {
+  return (price * BigInt(bps)) / 10_000n;
+}
+
 export function percentOf(amount: bigint, pct: number): bigint {
   return (amount * BigInt(Math.round(pct * 100))) / 10_000n;
 }

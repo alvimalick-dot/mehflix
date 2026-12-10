@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { acceptProposal, cancelPlan, counterProposal, reviewMehflix, sendPlanMessage } from "@/app/actions/plan";
+import { acceptProposal, cancelPlan, reviewMehflix, sendPlanMessage } from "@/app/actions/plan";
 import { ActionForm } from "@/components/plan/action-form";
 import { PlanStatusPill, VendorStatusText } from "@/components/plan/status";
 import { ButtonLink, Card, Display, Field, Input, KeyValue, PageHeader, Textarea } from "@/components/ui";
@@ -330,25 +330,12 @@ function NextStep({ plan: p, current, vendorName }: { plan: CustomerPlan; curren
             {current.counterMessage ? ` (“${current.counterMessage}”)` : ""}. The team will reply with a new proposal.
           </p>
         ) : (
-          <div className="mt-5 grid gap-5 md:grid-cols-2">
+          <div className="mt-5 grid gap-3 md:max-w-md">
+            <p className="text-sm">
+              Each price is the vendor’s own price or lower: you never pay more than booking them directly.
+              Questions about the proposal? Message the team below.
+            </p>
             <ActionForm action={acceptProposal} hidden={{ planId: p.id, proposalId: current.id }} submitLabel="Accept and book" size="lg" fullWidth />
-            <details className="border border-line p-3">
-              <summary className="min-h-11 cursor-pointer content-center text-sm font-bold">Ask for a better price</summary>
-              <ActionForm
-                action={counterProposal}
-                hidden={{ planId: p.id, proposalId: current.id, totalMinor: current.totalMinor }}
-                submitLabel="Send my offer"
-                variant="ink"
-                className="mt-2"
-              >
-                <Field label="Your total (PKR)" htmlFor="counter-amount">
-                  <Input id="counter-amount" name="amount" inputMode="numeric" required placeholder={String(Math.round(rupees(current.totalMinor) * 0.9))} />
-                </Field>
-                <Field label="Message (optional)" htmlFor="counter-msg">
-                  <Textarea id="counter-msg" name="message" maxLength={2000} className="min-h-16" />
-                </Field>
-              </ActionForm>
-            </details>
           </div>
         )}
       </section>

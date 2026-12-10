@@ -1,6 +1,6 @@
 /**
  * Managed marketplace exit gates: customer plan → Mehflix team proposal →
- * counter → accept → booking amount → vendors booked → complete → review,
+ * accept → booking amount → vendors booked → complete → review,
  * plus the privacy rules (no vendor contact / cost / margin to customers, no
  * customer price to vendors) and the new search/calendar/pricing behaviour.
  */
@@ -20,8 +20,10 @@ let prisma: PrismaClient;
 let tag: string;
 const ids: Record<string, string> = {};
 const VENDOR_PHONE = "+923339990001";
-const VENDOR_COST = 777_777_00; // distinctive, must never reach a customer
-const LINE_PRICE = 900_000_00;
+const VENDOR_PRICE = 777_777_00; // the vendor's own (direct) price; distinctive, never shown to a customer
+const LINE_PRICE = 700_000_00; // Mehflix's price: at or below the vendor's own price
+const FINAL_PRICE = LINE_PRICE - 50_000_00;
+const COMMISSION_BPS = 1000; // fixture vendors' commission (10%)
 const AUTH = { customerA: randomUUID(), customerB: randomUUID(), owner: randomUUID(), coordinator: randomUUID() };
 
 // Loaded lazily so the modules read the test env.
@@ -219,7 +221,7 @@ describe("managed plans", { skip: !enabled ? reason : false }, () => {
     );
   });
 
-  test("team reviews, prices and proposes; customer counters; team re-proposes; customer accepts", async () => {
+  test("team confirms vendors and proposes at or below their price; commission is snapshotted; no counter-offers", async () => {
     const assigned = await teamSvc.assignPlan(ids.coordinator!, ids.plan!);
     assert.equal(assigned.status, "in_review");
     const [i1, i2] = assigned.items;
@@ -228,50 +230,58 @@ describe("managed plans", { skip: !enabled ? reason : false }, () => {
       teamSvc.sendProposal(ids.coordinator!, ids.plan!, { lines: [{ planItemId: i1!.id, priceMinor: LINE_PRICE }] }),
       /Confirm/,
     );
-    await teamSvc.updateItem(ids.coordinator!, ids.plan!, i1!.id, { vendorStatus: "confirmed", vendorCostMinor: VENDOR_COST });
+    await teamSvc.updateItem(ids.coordinator!, ids.plan!, i1!.id, { vendorStatus: "confirmed", vendorCostMinor: VENDOR_PRICE });
     // Decor vendor declines; the team proposes an alternative for the customer to approve.
     await teamSvc.updateItem(ids.coordinator!, ids.plan!, i2!.id, { vendorStatus: "declined" });
     const withAlt = await teamSvc.addItem(ids.coordinator!, ids.plan!, { vendorId: ids.vendor3!, replacesItemId: i2!.id, vendorCostMinor: 100_000_00 });
     const alt = withAlt.items.find((x) => x.replacesItemId === i2!.id)!;
     assert.equal(withAlt.items.find((x) => x.id === i2!.id)!.vendorStatus, "replaced");
 
-    // A price below what the vendor costs us is refused.
+    // Mehflix never charges more than the vendor's own price.
     await assert.rejects(
-      teamSvc.sendProposal(ids.coordinator!, ids.plan!, { lines: [{ planItemId: i1!.id, priceMinor: VENDOR_COST - 1 }] }),
-      /below what the vendor costs/,
+      teamSvc.sendProposal(ids.coordinator!, ids.plan!, { lines: [{ planItemId: i1!.id, priceMinor: VENDOR_PRICE + 1 }] }),
+      /above the vendor's own price/,
     );
     const v1 = await teamSvc.sendProposal(ids.coordinator!, ids.plan!, {
-      lines: [{ planItemId: i1!.id, priceMinor: LINE_PRICE }, { planItemId: alt.id, priceMinor: 150_000_00 }],
+      lines: [{ planItemId: i1!.id, priceMinor: LINE_PRICE }, { planItemId: alt.id, priceMinor: 90_000_00 }],
     });
     // Paying before accepting is refused.
     await assert.rejects(planSvc.payBookingAmount(ids.customerA!, ids.plan!, randomUUID()), /Accept a proposal/);
     assert.equal(v1.status, "proposal_sent");
-    assert.equal(v1.money.marginMinor, String(LINE_PRICE + 150_000_00 - VENDOR_COST - 100_000_00));
+    const l1 = v1.proposals[0]!.lines.find((l) => l.planItemId === i1!.id)!;
+    assert.equal(l1.commissionBps, COMMISSION_BPS);
+    assert.equal(l1.commissionMinor, String(LINE_PRICE / 10));
+    assert.equal(l1.vendorPayoutMinor, String(LINE_PRICE - LINE_PRICE / 10));
+    assert.equal(v1.money.commissionMinor, String((LINE_PRICE + 90_000_00) / 10));
 
-    const customerView = await planSvc.getMyPlan(ids.customerA!, ids.plan!);
-    const p1 = customerView.proposals[0]!;
-    await assert.rejects(planSvc.counterProposal(ids.customerA!, ids.plan!, p1.id, { amountMinor: 2_000_000_00 }), /below/);
-    for (const amountMinor of [0, -100, 1.5, "1000"]) {
-      const res = await http(`/api/plans/${ids.plan}/proposals/${p1.id}/counter`, AUTH.customerA, { method: "POST", body: JSON.stringify({ amountMinor }) });
-      assert.equal(res.status, 400, `counter ${String(amountMinor)} should be rejected`);
-    }
-    const before = await prisma.proposal.findUniqueOrThrow({ where: { id: p1.id } });
-    assert.equal(before.status, "sent");
-    const countered = await planSvc.counterProposal(ids.customerA!, ids.plan!, p1.id, { amountMinor: 950_000_00, message: "Can you do 9.5 lakh?" });
-    assert.equal(countered.status, "negotiating");
-    await assert.rejects(planSvc.acceptProposal(ids.customerA!, ids.plan!, p1.id), /no longer open/);
+    // Counter-offers are gone; the customer asks questions in the plan chat instead.
+    const p1 = (await planSvc.getMyPlan(ids.customerA!, ids.plan!)).proposals[0]!;
+    const counter = await http(`/api/plans/${ids.plan}/proposals/${p1.id}/counter`, AUTH.customerA, { method: "POST", body: JSON.stringify({ amountMinor: 1000 }) });
+    assert.equal(counter.status, 404);
 
+    // The team sends a better price; the old proposal is superseded.
     const v2 = await teamSvc.sendProposal(ids.coordinator!, ids.plan!, {
-      lines: [{ planItemId: i1!.id, priceMinor: LINE_PRICE - 50_000_00 }, { planItemId: alt.id, priceMinor: 150_000_00 }],
+      lines: [{ planItemId: i1!.id, priceMinor: FINAL_PRICE }, { planItemId: alt.id, priceMinor: 90_000_00 }],
       message: "Best we can do",
     });
     assert.equal(v2.proposals[0]!.version, 2);
     assert.equal(v2.proposals[1]!.status, "superseded");
+    await assert.rejects(planSvc.acceptProposal(ids.customerA!, ids.plan!, p1.id), /newer proposal replaced/);
+
+    // Changing the vendor's commission later doesn't touch a sent proposal.
+    await prisma.vendor.update({ where: { id: ids.vendor1 }, data: { commissionBps: 500 } });
+    try {
+      const line = await prisma.proposalLine.findFirstOrThrow({ where: { proposalId: v2.proposals[0]!.id, planItemId: i1!.id } });
+      assert.equal(line.commissionBps, COMMISSION_BPS);
+      assert.equal(line.commissionMinor, BigInt(FINAL_PRICE / 10));
+    } finally {
+      await prisma.vendor.update({ where: { id: ids.vendor1 }, data: { commissionBps: COMMISSION_BPS } });
+    }
 
     const accepted = await planSvc.acceptProposal(ids.customerA!, ids.plan!, v2.proposals[0]!.id);
     assert.equal(accepted.status, "accepted");
     assert.equal(accepted.payment.bookingAmountPercent, 20);
-    assert.equal(accepted.payment.bookingAmountMinor, String(((LINE_PRICE - 50_000_00 + 150_000_00) * 20) / 100));
+    assert.equal(accepted.payment.bookingAmountMinor, String(((FINAL_PRICE + 90_000_00) * 20) / 100));
     ids.altItem = alt.id;
     ids.item1 = i1!.id;
   });
@@ -325,32 +335,42 @@ describe("managed plans", { skip: !enabled ? reason : false }, () => {
     assert.equal(bookings.length, 2);
     assert.ok(bookings.every((b) => b.status === "paid" && b.customerUserId === ids.customerA));
     const b1 = bookings.find((b) => b.planItemId === ids.item1)!;
-    assert.equal(b1.agreedAmount, BigInt(LINE_PRICE - 50_000_00));
+    assert.equal(b1.agreedAmount, BigInt(FINAL_PRICE));
+    assert.equal(b1.commissionBps, COMMISSION_BPS);
+    assert.equal(b1.commissionMinor, BigInt(FINAL_PRICE / 10));
     ids.booking1 = b1.id;
 
     const ledger = await prisma.ledgerEntry.findMany({ where: { planRequestId: ids.plan } });
     assert.equal(ledger.length, 2);
   });
 
-  test("vendor sees its own cost, never the customer price; managed bookings can't be transitioned directly", async () => {
+  test("vendor sees its payout (price minus commission); the customer never sees the commission", async () => {
     const vendorView = await bookingSvc.getBooking(ids.owner!, ids.booking1!);
-    assert.equal(vendorView.agreedAmount, String(VENDOR_COST));
+    assert.equal(vendorView.agreedAmount, String(FINAL_PRICE - FINAL_PRICE / 10));
     assert.deepEqual(vendorView.payments, []);
     const customerView = await bookingSvc.getBooking(ids.customerA!, ids.booking1!);
-    assert.equal(customerView.agreedAmount, String(LINE_PRICE - 50_000_00));
+    assert.equal(customerView.agreedAmount, String(FINAL_PRICE));
+    assert.ok(!/commission/i.test(JSON.stringify(customerView)));
+    // The vendor's booking list shows the price, Mehflix's commission and its payout.
+    const list = await http("/api/vendor/bookings", AUTH.owner);
+    assert.equal(list.status, 200, list.text);
+    const mine = (JSON.parse(list.text) as Array<Record<string, unknown>>).find((b) => b.id === ids.booking1)!;
+    assert.equal(mine.priceMinor, String(FINAL_PRICE));
+    assert.equal(mine.commissionMinor, String(FINAL_PRICE / 10));
+    assert.equal(mine.vendorCostMinor, String(FINAL_PRICE - FINAL_PRICE / 10));
     await assert.rejects(bookingSvc.transitionBooking(ids.owner!, ids.booking1!, "completed"), /managed by the Mehflix team/);
     await assert.rejects(bookingSvc.transitionBooking(ids.customerA!, ids.booking1!, "cancelled"), /managed by the Mehflix team/);
   });
 
-  test("customer plan JSON never contains vendor contact, cost or margin", async () => {
+  test("customer plan JSON never contains vendor contact, vendor price, commission or margin", async () => {
     const view = JSON.stringify(await planSvc.getMyPlan(ids.customerA!, ids.plan!));
-    for (const secret of [VENDOR_PHONE, "+923339990002", `mp-owner-${tag}@test.local`, String(VENDOR_COST), "Secret Street", "vendorCost", "margin"]) {
+    for (const secret of [VENDOR_PHONE, "+923339990002", `mp-owner-${tag}@test.local`, String(VENDOR_PRICE), "Secret Street", "vendorCost", "vendorPrice", "margin", "commission", "payout"]) {
       assert.ok(!view.includes(secret), `customer plan leaked ${secret}`);
     }
   });
 
   test("HTTP: customer endpoints leak nothing; direct vendor paths are closed; team routes are staff-only", async () => {
-    const secrets = [VENDOR_PHONE, "+923339990002", `mp-owner-${tag}@test.local`, String(VENDOR_COST), "Secret Street", "privateNote", "ownerUserId"];
+    const secrets = [VENDOR_PHONE, "+923339990002", `mp-owner-${tag}@test.local`, String(VENDOR_PRICE), "Secret Street", "privateNote", "ownerUserId", "commission"];
     for (const path of [`/api/plans/${ids.plan}`, "/api/plans", "/api/bookings", `/api/bookings/${ids.booking1}`, `/api/vendors?city=e2e-city-${tag}`, `/api/vendors/mp-venue-${tag}`]) {
       const res = await http(path, AUTH.customerA);
       assert.equal(res.status, 200, `${path} → ${res.status} ${res.text.slice(0, 200)}`);
@@ -367,7 +387,7 @@ describe("managed plans", { skip: !enabled ? reason : false }, () => {
     assert.equal(team.status, 403);
     const teamOk = await http(`/api/team/plans/${ids.plan}`, AUTH.coordinator);
     assert.equal(teamOk.status, 200);
-    assert.ok(teamOk.text.includes(String(VENDOR_COST)));
+    assert.ok(teamOk.text.includes(String(VENDOR_PRICE)));
     const adminDenied = await http("/api/admin/vendors", AUTH.coordinator);
     assert.equal(adminDenied.status, 403, "coordinators get no reviewer powers");
   });
@@ -441,7 +461,7 @@ describe("managed plans", { skip: !enabled ? reason : false }, () => {
   test("cancelling well ahead refunds the booking amount in full and frees the vendors", async () => {
     const d = draft({ sessions: [{ key: "d1", name: "Party", date: "2032-06-01", start: "18:00", end: "22:00" }], items: [{ vendorId: ids.vendor1!, sessionKey: "d1" }] });
     const plan = await planSvc.submitPlan(ids.customerA!, ["customer"], d);
-    await teamSvc.updateItem(ids.coordinator!, plan.id, plan.items[0]!.id, { vendorStatus: "confirmed", vendorCostMinor: 1000 });
+    await teamSvc.updateItem(ids.coordinator!, plan.id, plan.items[0]!.id, { vendorStatus: "confirmed", vendorCostMinor: 500_000_00 });
     const sent = await teamSvc.sendProposal(ids.coordinator!, plan.id, { lines: [{ planItemId: plan.items[0]!.id, priceMinor: 500_000_00 }] });
     await planSvc.acceptProposal(ids.customerA!, plan.id, sent.proposals[0]!.id);
     await planSvc.payBookingAmount(ids.customerA!, plan.id, randomUUID());

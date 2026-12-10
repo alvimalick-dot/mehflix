@@ -33,7 +33,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
                 <p className="mt-1 whitespace-pre-wrap text-sm text-muted">{result.data.customerNotes || "No additional notes."}</p>
               </div>
               {result.data.vendorCostMinor && (
-                <p className="text-sm">Vendor cost recorded: PKR {Math.round(Number(result.data.vendorCostMinor) / 100).toLocaleString("en-PK")}</p>
+                <p className="text-sm">Your price recorded: PKR {Math.round(Number(result.data.vendorCostMinor) / 100).toLocaleString("en-PK")}</p>
               )}
             </section>
             <VendorRequestResponse

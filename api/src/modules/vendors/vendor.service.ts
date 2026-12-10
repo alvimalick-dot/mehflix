@@ -1,5 +1,6 @@
 import slugify from "slugify";
 import { prisma } from "../../config/prisma";
+import { vendorPayoutOf } from "../plans/plan.common";
 import { supabaseAdmin } from "../../config/supabase";
 import { env } from "../../config/env";
 import { canTransition, VERIFICATION_TRANSITIONS, packagePriceError } from "@mehflix/shared";
@@ -117,6 +118,8 @@ export async function getMyEarnings(userId: string) {
       },
       select: {
         status: true,
+        agreedAmount: true,
+        commissionMinor: true,
         planItem: { select: { cost: { select: { vendorCostMinor: true } } } },
       },
     }),
@@ -124,12 +127,10 @@ export async function getMyEarnings(userId: string) {
 
   const grossPaid = paid._sum.amount ?? 0n;
   const totalRefunded = refunded._sum.amount ?? 0n;
-  const managedOwed = managedBookings
-    .filter((booking) => booking.status === "completed")
-    .reduce((sum, booking) => sum + (booking.planItem?.cost?.vendorCostMinor ?? 0n), 0n);
-  const managedUpcoming = managedBookings
-    .filter((booking) => booking.status === "paid")
-    .reduce((sum, booking) => sum + (booking.planItem?.cost?.vendorCostMinor ?? 0n), 0n);
+  const payout = (b: (typeof managedBookings)[number]) =>
+    vendorPayoutOf({ agreedAmount: b.agreedAmount, commissionMinor: b.commissionMinor, legacyCost: b.planItem?.cost?.vendorCostMinor }) ?? 0n;
+  const managedOwed = managedBookings.filter((b) => b.status === "completed").reduce((sum, b) => sum + payout(b), 0n);
+  const managedUpcoming = managedBookings.filter((b) => b.status === "paid").reduce((sum, b) => sum + payout(b), 0n);
 
   return {
     vendorId: vendorIds[0],

@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { vendorPayoutOf } from "../plans/plan.common";
 import type { VendorRequestResponse } from "@mehflix/shared";
 import { prisma } from "../../config/prisma";
 import { audit } from "../../lib/audit";
@@ -116,7 +117,13 @@ function bookingView(booking: VendorManagedBooking) {
     customerFirstName: firstName(event.customer.profile?.displayName),
     package: booking.package,
     status: booking.status,
-    vendorCostMinor: booking.planItem?.cost?.vendorCostMinor.toString() ?? null,
+    // Price and commission only on commission bookings: on bookings from the old margin
+    // model the price would reveal Mehflix's margin.
+    priceMinor: booking.commissionMinor === null ? null : booking.agreedAmount.toString(),
+    commissionMinor: booking.commissionMinor?.toString() ?? null,
+    /** What Mehflix pays the vendor: price minus commission (legacy: the recorded cost). */
+    vendorCostMinor:
+      vendorPayoutOf({ agreedAmount: booking.agreedAmount, commissionMinor: booking.commissionMinor, legacyCost: booking.planItem?.cost?.vendorCostMinor })?.toString() ?? null,
     eventManager: manager
       ? { name: manager.profile?.displayName ?? null, phone: manager.phone }
       : null,

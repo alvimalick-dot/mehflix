@@ -136,7 +136,8 @@ export default async function TeamPlanPage({ params }: { params: Promise<{ id: s
                     </div>
                     <div className="text-end">
                       <VendorStatusText status={it.vendorStatus} />
-                      <p className="text-sm tnum">Cost: {money(it.vendorCostMinor)}</p>
+                      <p className="text-sm tnum">Vendor’s price: {money(it.vendorPriceMinor)}</p>
+                      <p className="text-xs text-muted tnum">Commission: {it.commissionBps === null ? "not set" : `${it.commissionBps / 100}%`}</p>
                     </div>
                   </div>
 
@@ -150,8 +151,8 @@ export default async function TeamPlanPage({ params }: { params: Promise<{ id: s
                             <option value="declined">Declined</option>
                           </Select>
                         </Field>
-                        <Field label="Vendor cost (PKR)" htmlFor={`cost-${it.id}`}>
-                          <Input id={`cost-${it.id}`} name="vendorCost" inputMode="numeric" defaultValue={it.vendorCostMinor ? String(rupees(it.vendorCostMinor)) : ""} />
+                        <Field label="Vendor’s own price (PKR)" htmlFor={`cost-${it.id}`}>
+                          <Input id={`cost-${it.id}`} name="vendorCost" inputMode="numeric" defaultValue={it.vendorPriceMinor ? String(rupees(it.vendorPriceMinor)) : ""} />
                         </Field>
                         <Field label="Notes (team only)" htmlFor={`cn-${it.id}`}>
                           <Input id={`cn-${it.id}`} name="costNotes" defaultValue={it.costNotes ?? ""} maxLength={1000} />
@@ -196,7 +197,7 @@ export default async function TeamPlanPage({ params }: { params: Promise<{ id: s
                               </Field>
                             );
                           })()}
-                          <Field label="Vendor cost (PKR, optional)" htmlFor={`rc-${it.id}`}>
+                          <Field label="Vendor’s own price (PKR, optional)" htmlFor={`rc-${it.id}`}>
                             <Input id={`rc-${it.id}`} name="vendorCost" inputMode="numeric" />
                           </Field>
                         </div>
@@ -216,7 +217,7 @@ export default async function TeamPlanPage({ params }: { params: Promise<{ id: s
               {latest?.status === "countered" && (
                 <p className="mb-4 border-[1.5px] border-ink bg-rev-yellow px-3 py-2 text-sm">
                   Customer offered <strong>{money(latest.counterAmountMinor)}</strong> against {money(latest.totalMinor)}
-                  {latest.counterMessage ? `: “${latest.counterMessage}”` : ""}. Send a revised proposal below.
+                  {latest.counterMessage ? `: “${latest.counterMessage}”` : ""} (sent before counter-offers were removed). Send a revised proposal below.
                 </p>
               )}
               {!canPropose ? (
@@ -229,8 +230,9 @@ export default async function TeamPlanPage({ params }: { params: Promise<{ id: s
                     <thead>
                       <tr className="border-b border-line">
                         <th scope="col" className="py-2 text-start">Vendor</th>
-                        <th scope="col" className="py-2 text-end">Our cost</th>
-                        <th scope="col" className="py-2 text-end">Customer price (PKR)</th>
+                        <th scope="col" className="py-2 text-end">Vendor’s price</th>
+                        <th scope="col" className="py-2 text-end">Commission</th>
+                        <th scope="col" className="py-2 text-end">Customer price (PKR, at most the vendor’s)</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -239,7 +241,8 @@ export default async function TeamPlanPage({ params }: { params: Promise<{ id: s
                         return (
                           <tr key={it.id} className="border-b border-line">
                             <td className="py-2">{it.vendor.businessName}</td>
-                            <td className="py-2 text-end tnum text-muted">{money(it.vendorCostMinor)}</td>
+                            <td className="py-2 text-end tnum text-muted">{money(it.vendorPriceMinor)}</td>
+                            <td className="py-2 text-end tnum text-muted">{it.commissionBps === null ? "Not set" : `${it.commissionBps / 100}%`}</td>
                             <td className="py-2 ps-3">
                               <input type="hidden" name="lineItemId" value={it.id} />
                               <Input
@@ -248,7 +251,7 @@ export default async function TeamPlanPage({ params }: { params: Promise<{ id: s
                                 required
                                 aria-label={`Price for ${it.vendor.businessName}`}
                                 className="text-end"
-                                defaultValue={prev ? String(rupees(prev.priceMinor)) : it.vendorCostMinor ? String(rupees(it.vendorCostMinor)) : ""}
+                                defaultValue={prev ? String(rupees(prev.priceMinor)) : it.vendorPriceMinor ? String(rupees(it.vendorPriceMinor)) : ""}
                               />
                             </td>
                           </tr>
@@ -296,9 +299,9 @@ export default async function TeamPlanPage({ params }: { params: Promise<{ id: s
           <Card title="Money">
             <KeyValue
               items={[
-                ["Vendor costs", money(p.money.vendorCostTotalMinor)],
                 ["Latest proposal", money(p.money.latestProposalTotalMinor)],
-                ["Margin", money(p.money.marginMinor)],
+                ["Mehflix commission", money(p.money.commissionMinor)],
+                ["Vendors receive", money(p.money.vendorPayoutTotalMinor)],
                 [`Booking amount (${p.money.bookingAmountPercent}%)`, money(p.money.bookingAmountMinor)],
               ]}
             />

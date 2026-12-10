@@ -6,7 +6,6 @@ import {
   planPaySchema,
   planSubmitSchema,
   platformReviewSchema,
-  proposalCounterSchema,
   uuidSchema,
 } from "@mehflix/shared";
 import { asyncHandler } from "../../lib/asyncHandler";
@@ -36,10 +35,6 @@ router.get("/:planId", validateParams(planParam), asyncHandler(async (req, res) 
 
 router.post("/:planId/messages", planChatLimiter, validateParams(planParam), validateBody(planMessageSchema), asyncHandler(async (req, res) => {
   res.status(201).json(await svc.postCustomerMessage(req.auth!.userId, req.params.planId, req.body.body));
-}));
-
-router.post("/:planId/proposals/:proposalId/counter", planChatLimiter, validateParams(proposalParam), validateBody(proposalCounterSchema), asyncHandler(async (req, res) => {
-  res.json(await svc.counterProposal(req.auth!.userId, req.params.planId, req.params.proposalId, req.body));
 }));
 
 router.post("/:planId/proposals/:proposalId/accept", validateParams(proposalParam), asyncHandler(async (req, res) => {

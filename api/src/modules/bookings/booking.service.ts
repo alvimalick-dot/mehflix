@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
 import { liveVendorWhere } from "../vendors/vendor.serialize";
+import { vendorPayoutOf } from "../plans/plan.common";
 import { canTransition, BOOKING_TRANSITIONS } from "@mehflix/shared";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnprocessableError } from "../../lib/errors";
 import { notify } from "../../lib/notify";
@@ -62,14 +63,17 @@ async function getDepositAmount(agreedAmount: number): Promise<bigint> {
 
 /**
  * Who is looking decides what money they see. For bookings the Mehflix team made
- * from a customer plan, the vendor sees only their own cost (never the customer
- * price or Mehflix's margin) and the customer sees the Mehflix price.
+ * from a customer plan, the vendor sees its payout (price minus Mehflix's commission);
+ * the customer sees the price and never the commission.
  */
 type BookingView = "customer" | "vendor";
 
 function serialize(b: BookingFull, view: BookingView) {
   const managed = b.planItemId !== null;
-  const amount = managed && view === "vendor" ? (b.planItem?.cost?.vendorCostMinor ?? null) : b.agreedAmount;
+  const amount =
+    managed && view === "vendor"
+      ? vendorPayoutOf({ agreedAmount: b.agreedAmount, commissionMinor: b.commissionMinor, legacyCost: b.planItem?.cost?.vendorCostMinor })
+      : b.agreedAmount;
   return {
     id: b.id,
     status: b.status,

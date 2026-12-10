@@ -26,6 +26,10 @@ export type ManagedVendorBooking = {
   customerFirstName: string | null;
   package: { id: string; name: string } | null;
   status: string;
+  /** Booking price and Mehflix's commission; null on bookings from before commissions. */
+  priceMinor: string | null;
+  commissionMinor: string | null;
+  /** What Mehflix pays you: price minus commission. */
   vendorCostMinor: string | null;
   eventManager: { name: string | null; phone: string | null } | null;
 };
