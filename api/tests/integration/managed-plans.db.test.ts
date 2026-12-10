@@ -254,6 +254,34 @@ describe("managed plans", { skip: !enabled ? reason : false }, () => {
     ids.item1 = i1!.id;
   });
 
+  test("in production the test payment is refused and nothing is written", async () => {
+    const prev = { node: process.env.NODE_ENV, allow: process.env.ALLOW_TEST_PAYMENTS, provider: process.env.PAYMENT_PROVIDER };
+    process.env.NODE_ENV = "production";
+    process.env.PAYMENT_PROVIDER = "stub";
+    delete process.env.ALLOW_TEST_PAYMENTS;
+    try {
+      await assert.rejects(
+        planSvc.payBookingAmount(ids.customerA!, ids.plan!, randomUUID()),
+        (err: { statusCode?: number; message?: string }) => err.statusCode === 422 && /coming soon/.test(err.message ?? ""),
+      );
+      const res = await http(`/api/plans/${ids.plan}/pay`, AUTH.customerA, { method: "POST", body: JSON.stringify({ idempotencyKey: randomUUID() }) });
+      assert.equal(res.status, 422);
+      assert.match(res.text, /coming soon/);
+      const cfg = (await fetch(`${base}/api/config/booking-amount`).then((r) => r.json())) as Record<string, unknown>;
+      assert.equal(cfg.onlinePayments, false);
+      assert.equal(cfg.testPayments, false);
+    } finally {
+      process.env.NODE_ENV = prev.node;
+      if (prev.allow === undefined) delete process.env.ALLOW_TEST_PAYMENTS;
+      else process.env.ALLOW_TEST_PAYMENTS = prev.allow;
+      if (prev.provider === undefined) delete process.env.PAYMENT_PROVIDER;
+      else process.env.PAYMENT_PROVIDER = prev.provider;
+    }
+    assert.equal(await prisma.payment.count({ where: { planRequestId: ids.plan } }), 0);
+    assert.equal(await prisma.booking.count({ where: { planItem: { planRequestId: ids.plan } } }), 0);
+    assert.equal((await prisma.planRequest.findUniqueOrThrow({ where: { id: ids.plan } })).status, "accepted");
+  });
+
   test("paying the booking amount books the vendors exactly once", async () => {
     const key = randomUUID();
     const paid = await planSvc.payBookingAmount(ids.customerA!, ids.plan!, key);

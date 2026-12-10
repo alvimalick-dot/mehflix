@@ -2,6 +2,7 @@ import "./setup";
 import "./unit/shared.test";
 import "./unit/vendor-request-schemas.test";
 import "./unit/errors.test";
+import "./unit/payment-mode.test";
 import "./integration/app.test";
 import "./integration/db.test";
 import "./integration/exit-gates.db.test";

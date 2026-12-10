@@ -19,6 +19,8 @@ const schema = z.object({
   WHATSAPP_LINK_BASE: z.string().default("https://wa.me"),
   SENTRY_DSN: z.string().optional(),
   PAYMENT_PROVIDER: z.string().default("stub"),
+  /** Staging only: lets the stub provider "pay" in production mode. Never set on the live site. */
+  ALLOW_TEST_PAYMENTS: z.enum(["true", "false"]).optional(),
   JOBS_ENABLED: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
   JOBS_INTERVAL_MINUTES: z.coerce.number().int().positive().default(15),
 });
