@@ -11,6 +11,7 @@ import {
   CompanyMemberRole,
   CompanyMemberStatus,
 } from "@prisma/client";
+import { demoSeedAllowed } from "./demo-data";
 
 const prisma = new PrismaClient();
 
@@ -41,26 +42,7 @@ async function upsertAccount(
 
 async function main(): Promise<void> {
   console.log("Seeding Mehflix database (schema v2)...");
-
-  // -------------------------------------------------------------------------
-  // Accounts
-  // -------------------------------------------------------------------------
-  const adminId = await upsertAccount("admin@mehflix.pk", "Mehflix Admin", Role.super_admin);
-  await upsertAccount("reviewer@mehflix.pk", "Mehflix Reviewer", Role.reviewer);
-  // Mehflix team member who handles customer plans and runs events.
-  const coordinatorId = await upsertAccount("coordinator@mehflix.pk", "Ayesha (Mehflix team)", Role.coordinator);
-  await prisma.user.update({ where: { id: coordinatorId }, data: { phone: "+923001234567" } }).catch(() => undefined);
-  const customerId = await upsertAccount("customer@mehflix.pk", "Demo Customer", Role.customer);
-  const memberId = await upsertAccount("member@mehflix.pk", "Demo Team Member", Role.customer);
-  const venueOwnerId = await upsertAccount("owner.venue@mehflix.pk", "Skyline Venues", Role.vendor);
-  const soundOwnerId = await upsertAccount("owner.sound@mehflix.pk", "Pulse Sound & Lights", Role.vendor);
-  const decorOwnerId = await upsertAccount("owner.decor@mehflix.pk", "Royal Stage & Decor", Role.vendor);
-  const cateringOwnerId = await upsertAccount("owner.catering@mehflix.pk", "Spice Route Catering", Role.vendor);
-  // A second vendor per category, so the team always has a replacement to suggest.
-  const venue2OwnerId = await upsertAccount("owner.venue2@mehflix.pk", "Margalla Marquee", Role.vendor);
-  const sound2OwnerId = await upsertAccount("owner.sound2@mehflix.pk", "Echo Audio Works", Role.vendor);
-  const decor2OwnerId = await upsertAccount("owner.decor2@mehflix.pk", "Gul Mehndi Decor", Role.vendor);
-  const catering2OwnerId = await upsertAccount("owner.catering2@mehflix.pk", "Dastarkhwan Caterers", Role.vendor);
+  console.log("  reference data: cities, categories, fields, event types, settings, refund rules, plans");
 
   // -------------------------------------------------------------------------
   // Cities (launch: Islamabad / Rawalpindi)
@@ -348,8 +330,8 @@ async function main(): Promise<void> {
   for (const s of settings) {
     await prisma.platformSetting.upsert({
       where: { key: s.key },
-      update: { value: s.value as never, description: s.description, updatedByUserId: adminId },
-      create: { key: s.key, value: s.value as never, description: s.description, updatedByUserId: adminId },
+      update: { value: s.value as never, description: s.description },
+      create: { key: s.key, value: s.value as never, description: s.description },
     });
   }
 
@@ -402,6 +384,35 @@ async function main(): Promise<void> {
       create: { code: p.code, name: p.name, priceAmount: pkr(p.price), entitlements: p.entitlements as never },
     });
   }
+
+  // =========================================================================
+  // Demo data below: passwordless accounts, vendors and packages. Never on the
+  // live site (anyone could sign up as admin@mehflix.pk and take over).
+  // =========================================================================
+  if (!demoSeedAllowed()) {
+    console.log("Reference data seeded. Demo data SKIPPED (NODE_ENV=production; set SEED_DEMO=true only on staging).");
+    return;
+  }
+
+  // -------------------------------------------------------------------------
+  // Accounts
+  // -------------------------------------------------------------------------
+  await upsertAccount("admin@mehflix.pk", "Mehflix Admin", Role.super_admin);
+  await upsertAccount("reviewer@mehflix.pk", "Mehflix Reviewer", Role.reviewer);
+  // Mehflix team member who handles customer plans and runs events.
+  const coordinatorId = await upsertAccount("coordinator@mehflix.pk", "Ayesha (Mehflix team)", Role.coordinator);
+  await prisma.user.update({ where: { id: coordinatorId }, data: { phone: "+923001234567" } }).catch(() => undefined);
+  const customerId = await upsertAccount("customer@mehflix.pk", "Demo Customer", Role.customer);
+  const memberId = await upsertAccount("member@mehflix.pk", "Demo Team Member", Role.customer);
+  const venueOwnerId = await upsertAccount("owner.venue@mehflix.pk", "Skyline Venues", Role.vendor);
+  const soundOwnerId = await upsertAccount("owner.sound@mehflix.pk", "Pulse Sound & Lights", Role.vendor);
+  const decorOwnerId = await upsertAccount("owner.decor@mehflix.pk", "Royal Stage & Decor", Role.vendor);
+  const cateringOwnerId = await upsertAccount("owner.catering@mehflix.pk", "Spice Route Catering", Role.vendor);
+  // A second vendor per category, so the team always has a replacement to suggest.
+  const venue2OwnerId = await upsertAccount("owner.venue2@mehflix.pk", "Margalla Marquee", Role.vendor);
+  const sound2OwnerId = await upsertAccount("owner.sound2@mehflix.pk", "Echo Audio Works", Role.vendor);
+  const decor2OwnerId = await upsertAccount("owner.decor2@mehflix.pk", "Gul Mehndi Decor", Role.vendor);
+  const catering2OwnerId = await upsertAccount("owner.catering2@mehflix.pk", "Dastarkhwan Caterers", Role.vendor);
 
   // -------------------------------------------------------------------------
   // Demo company + team membership
