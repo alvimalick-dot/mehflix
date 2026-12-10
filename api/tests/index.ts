@@ -7,3 +7,5 @@ import "./integration/db.test";
 import "./integration/exit-gates.db.test";
 import "./integration/managed-plans.db.test";
 import "./integration/vendor-requests.db.test";
+import "./unit/notifications-push.test";
+import "./integration/notifications.db.test";

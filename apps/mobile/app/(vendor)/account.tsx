@@ -24,7 +24,14 @@ export default function VendorAccountScreen() {
   }
 
   if (loading) return <View style={styles.center}><ActivityIndicator color={colors.red} /></View>;
-  if (!user) return <View style={styles.center}><Text style={styles.title}>Sign in to continue</Text></View>;
+  if (!user) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.title}>Sign in to continue</Text>
+        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+      </View>
+    );
+  }
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
@@ -40,6 +47,9 @@ export default function VendorAccountScreen() {
         onPress={() => void Linking.openURL(`${(process.env.EXPO_PUBLIC_WEB_URL ?? "https://mehflix.pk").replace(/\/$/, "")}/partner/listing`)}
       >
         <Text style={styles.primaryText}>Manage on the website</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" style={styles.secondary} onPress={() => router.push("/(vendor)/notifications")}>
+        <Text style={styles.secondaryText}>Notifications and push settings</Text>
       </Pressable>
       {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
       <Pressable accessibilityRole="button" disabled={busy} style={styles.secondary} onPress={() => void signOut()}>

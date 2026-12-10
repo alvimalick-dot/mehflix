@@ -3,6 +3,7 @@ import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Tex
 import { router } from "expo-router";
 import { noticeCopy } from "@mehflix/shared";
 
+import PushNotificationSettings from "@/components/PushNotificationSettings";
 import { api, MobileApiError } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { colors } from "@/src/theme";
@@ -100,11 +101,14 @@ export default function NotificationsScreen() {
       keyExtractor={(notice) => notice.id}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
       ListHeaderComponent={
-        <View style={styles.header}>
-          <Text style={styles.title}>Notifications</Text>
-          <Pressable disabled={busy || !notices.some((notice) => !notice.readAt)} onPress={() => void markAllRead()} style={styles.markAll}>
-            <Text style={styles.markAllText}>Mark all read</Text>
-          </Pressable>
+        <View>
+          <View style={styles.header}>
+            <Text style={styles.title}>Notifications</Text>
+            <Pressable disabled={busy || !notices.some((notice) => !notice.readAt)} onPress={() => void markAllRead()} style={styles.markAll}>
+              <Text style={styles.markAllText}>Mark all read</Text>
+            </Pressable>
+          </View>
+          <PushNotificationSettings userId={user.id} />
         </View>
       }
       ListEmptyComponent={error

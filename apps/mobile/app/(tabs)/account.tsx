@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 
@@ -6,6 +7,20 @@ import { colors } from "@/src/theme";
 
 export default function AccountScreen() {
   const { user, logout, loading, authError } = useAuth();
+  const [signingOut, setSigningOut] = useState(false);
+  const [error, setError] = useState("");
+
+  async function signOut() {
+    setSigningOut(true);
+    setError("");
+    try {
+      await logout();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "We couldn't sign you out. Please try again.");
+    } finally {
+      setSigningOut(false);
+    }
+  }
 
   if (loading) return <View style={styles.center}><ActivityIndicator color={colors.red} /></View>;
   if (!user) {
@@ -13,6 +28,7 @@ export default function AccountScreen() {
       <View style={styles.center}>
         <Text style={styles.title}>Welcome to Mehflix</Text>
         <Text style={styles.subtitle}>{authError || "Sign in to send plans, pay securely and track events."}</Text>
+        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
         <Pressable style={styles.primary} onPress={() => router.push("/sign-in")}><Text style={styles.primaryText}>Sign in</Text></Pressable>
       </View>
     );
@@ -26,7 +42,10 @@ export default function AccountScreen() {
         <Pressable style={styles.primary} onPress={() => void Linking.openURL(process.env.EXPO_PUBLIC_WEB_URL ?? "https://mehflix.pk")}>
           <Text style={styles.primaryText}>Open Mehflix website</Text>
         </Pressable>
-        <Pressable style={styles.secondary} onPress={() => void logout()}><Text style={styles.secondaryText}>Sign out</Text></Pressable>
+        {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+        <Pressable disabled={signingOut} style={[styles.secondary, signingOut && styles.disabled]} onPress={() => void signOut()}>
+          <Text style={styles.secondaryText}>{signingOut ? "Signing out…" : "Sign out"}</Text>
+        </Pressable>
       </View>
     );
   }
@@ -44,7 +63,10 @@ export default function AccountScreen() {
           <Text style={styles.secondaryText}>Manage your listing on the website</Text>
         </Pressable>
       ) : null}
-      <Pressable style={styles.secondary} onPress={() => void logout()}><Text style={styles.secondaryText}>Sign out</Text></Pressable>
+      {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
+      <Pressable disabled={signingOut} style={[styles.secondary, signingOut && styles.disabled]} onPress={() => void signOut()}>
+        <Text style={styles.secondaryText}>{signingOut ? "Signing out…" : "Sign out"}</Text>
+      </Pressable>
     </ScrollView>
   );
 }
@@ -60,4 +82,6 @@ const styles = StyleSheet.create({
   primaryText: { color: colors.white, fontWeight: "800", fontSize: 16 },
   secondary: { minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: colors.navy, alignItems: "center", justifyContent: "center", marginTop: 10, paddingHorizontal: 16 },
   secondaryText: { color: colors.navy, fontWeight: "800" },
+  disabled: { opacity: 0.55 },
+  error: { color: colors.red, lineHeight: 21, marginTop: 8 },
 });

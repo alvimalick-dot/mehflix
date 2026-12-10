@@ -23,6 +23,7 @@ export default function VendorTabs() {
       <Tabs.Screen name="requests" options={{ title: "Requests" }} />
       <Tabs.Screen name="bookings" options={{ title: "Bookings" }} />
       <Tabs.Screen name="calendar" options={{ title: "Calendar" }} />
+      <Tabs.Screen name="notifications" options={{ href: null, title: "Notifications" }} />
       <Tabs.Screen name="account" options={{ title: "Account" }} />
     </Tabs>
   );

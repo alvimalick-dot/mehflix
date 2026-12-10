@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import * as SecureStore from "expo-secure-store";
 
 import { api, clearStoredSession, MobileApiError, onAuthExpired, refreshAuthSessionIfNeeded } from "./api";
+import { unregisterPushDevice } from "./push";
 
 export type AuthUser = {
   id: string;
@@ -99,8 +100,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return result.user;
     },
     logout: async () => {
-      await clearStoredSession(false);
-      setUser(null);
+      try {
+        await unregisterPushDevice();
+      } finally {
+        await clearStoredSession(false);
+        setUser(null);
+      }
     },
   }), [authError, loading, user]);
 

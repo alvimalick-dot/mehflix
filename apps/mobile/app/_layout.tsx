@@ -1,6 +1,7 @@
 import { Stack } from 'expo-router';
 import { AuthProvider } from '@/src/auth';
 import { PlanProvider } from '@/src/plan';
+import PushNotificationRouter from '@/components/PushNotificationRouter';
 
 export {
   ErrorBoundary,
@@ -10,6 +11,7 @@ export default function RootLayout() {
   return (
     <AuthProvider>
       <PlanProvider>
+        <PushNotificationRouter />
         <Stack>
           <Stack.Screen name="index" options={{ headerShown: false }} />
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />

@@ -1,4 +1,22 @@
+import { z } from "zod";
+
 export type NotificationKind = "quote" | "booking" | "payment" | "team" | "message" | "event";
+
+export const expoPushTokenSchema = z
+  .string()
+  .trim()
+  .min(20)
+  .max(200)
+  .regex(/^Expo(?:nent)?PushToken\[[A-Za-z0-9_-]+\]$/);
+
+export const notificationDeviceRegistrationSchema = z.object({
+  token: expoPushTokenSchema,
+  platform: z.enum(["ios", "android"]),
+}).strict();
+
+export const notificationDeviceRemovalSchema = z.object({
+  token: expoPushTokenSchema,
+}).strict();
 
 export const NOTICE_COPY: Record<string, { kind: NotificationKind; title: string; body?: string }> = {
   "plan.submitted": { kind: "quote", title: "Plan sent to Mehflix", body: "Our team will check each vendor and send you one price" },
@@ -23,6 +41,7 @@ export const NOTICE_COPY: Record<string, { kind: NotificationKind; title: string
   "payment.deposit_succeeded": { kind: "payment", title: "Advance received", body: "Your advance is protected until completion" },
   "payment.refunded": { kind: "payment", title: "Refund issued" },
   "message.received": { kind: "message", title: "New message" },
+  "booking.from_mehflix": { kind: "booking", title: "New Mehflix booking", body: "A customer event has been assigned to your listing" },
 };
 
 export function noticeCopy(type: string) {
