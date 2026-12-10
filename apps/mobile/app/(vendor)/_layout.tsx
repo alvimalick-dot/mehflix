@@ -7,7 +7,9 @@ import { colors } from "@/src/theme";
 export default function VendorTabs() {
   const { user, loading } = useAuth();
   if (loading) return <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.paper }}><ActivityIndicator color={colors.red} /></View>;
-  if (!user?.roles.includes("vendor")) return <Redirect href="/" />;
+  if (!user?.roles.includes("vendor") || user.roles.some((role) => role === "coordinator" || role === "super_admin")) {
+    return <Redirect href="/" />;
+  }
 
   return (
     <Tabs
