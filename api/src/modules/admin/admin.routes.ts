@@ -9,6 +9,7 @@ import * as svc from "./admin.service";
 import * as reviews from "../reviews/reviews.service";
 import * as disputes from "../disputes/disputes.service";
 import * as subscriptions from "../subscriptions/subscription.service";
+import * as payouts from "../payouts/payout.service";
 
 const router = Router();
 router.use(authenticate, requireRole("reviewer", "super_admin"));
@@ -115,6 +116,26 @@ router.put(
   validateBody(z.object({ commissionBps: z.number().int().min(0).max(10_000) }).strict()),
   asyncHandler(async (req, res) => {
     res.json(await svc.setVendorCommission(req.auth!.userId, req.params.vendorId, req.body.commissionBps));
+  }),
+);
+
+// Vendor payouts: money leaving Mehflix, so super admins only.
+router.get(
+  "/payouts",
+  requireRole("super_admin"),
+  validateQuery(z.object({ status: z.enum(["pending", "paid", "cancelled", "all"]).default("pending") })),
+  asyncHandler(async (req, res) => {
+    res.json(await payouts.listPayouts(req.query.status as "pending" | "paid" | "cancelled" | "all"));
+  }),
+);
+
+router.post(
+  "/payouts/:payoutId/paid",
+  requireRole("super_admin"),
+  validateParams(z.object({ payoutId: uuidSchema })),
+  validateBody(z.object({ reference: z.string().trim().min(3).max(120) }).strict()),
+  asyncHandler(async (req, res) => {
+    res.json(await payouts.markPayoutPaid(req.auth!.userId, req.params.payoutId, req.body.reference));
   }),
 );
 

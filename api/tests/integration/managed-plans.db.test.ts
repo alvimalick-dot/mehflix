@@ -340,8 +340,28 @@ describe("managed plans", { skip: !enabled ? reason : false }, () => {
     assert.equal(b1.commissionMinor, BigInt(FINAL_PRICE / 10));
     ids.booking1 = b1.id;
 
-    const ledger = await prisma.ledgerEntry.findMany({ where: { planRequestId: ids.plan } });
-    assert.equal(ledger.length, 2);
+    // The advance is split: each vendor's share (20% of its price minus commission)
+    // is owed to the vendor; the rest is Mehflix's commission. Debits equal credits.
+    const payment = winner[0]!;
+    const ledger = await prisma.ledgerEntry.findMany({ where: { paymentId: payment.id } });
+    const sum = (account: string, direction: string) => ledger.filter((l) => l.account === account && l.direction === direction).reduce((t, l) => t + l.amount, 0n);
+    assert.equal(sum("customer_advance", "debit"), payment.amount);
+    assert.equal(sum("platform_escrow", "credit"), 0n, "commission plans don't use the old escrow line");
+    const payouts = await prisma.vendorPayout.findMany({ where: { bookingId: { in: bookings.map((b) => b.id) } } });
+    assert.equal(payouts.length, 2);
+    for (const b of bookings) {
+      const po = payouts.find((x) => x.bookingId === b.id)!;
+      assert.equal(po.status, "pending");
+      assert.equal(po.vendorId, b.vendorId);
+      assert.equal(po.amountMinor, (b.agreedAmount * 20n) / 100n - b.commissionMinor!);
+    }
+    const shares = payouts.reduce((t, p) => t + p.amountMinor, 0n);
+    assert.equal(sum("vendor_payable", "credit"), shares);
+    assert.equal(sum("mehflix_commission", "credit"), payment.amount - shares);
+    assert.equal(sum("management_fee", "credit"), 0n, "standard plans have no management fee");
+    const credits = ledger.filter((l) => l.direction === "credit").reduce((t, l) => t + l.amount, 0n);
+    assert.equal(credits, payment.amount);
+    ids.payout1 = payouts.find((x) => x.bookingId === b1.id)!.id;
   });
 
   test("vendor sees its payout (price minus commission); the customer never sees the commission", async () => {
@@ -358,23 +378,90 @@ describe("managed plans", { skip: !enabled ? reason : false }, () => {
     assert.equal(mine.priceMinor, String(FINAL_PRICE));
     assert.equal(mine.commissionMinor, String(FINAL_PRICE / 10));
     assert.equal(mine.vendorCostMinor, String(FINAL_PRICE - FINAL_PRICE / 10));
+    // Standard plan, advance paid: the vendor gets the customer's contact details,
+    // the pending transfer, and the balance the customer pays it directly.
+    assert.deepEqual(mine.customerContact, { name: "Sana Malik", phone: null });
+    const share = (FINAL_PRICE * 20) / 100 - FINAL_PRICE / 10;
+    assert.deepEqual({ ...(mine.payout as object), paidAt: null }, { amountMinor: String(share), status: "pending", reference: null, paidAt: null });
+    assert.equal(mine.balanceMinor, String(FINAL_PRICE - (FINAL_PRICE * 20) / 100));
+    assert.equal(mine.balanceReceivedAt, null);
     await assert.rejects(bookingSvc.transitionBooking(ids.owner!, ids.booking1!, "completed"), /managed by the Mehflix team/);
     await assert.rejects(bookingSvc.transitionBooking(ids.customerA!, ids.booking1!, "cancelled"), /managed by the Mehflix team/);
   });
 
-  test("customer plan JSON never contains vendor contact, vendor price, commission or margin", async () => {
-    const view = JSON.stringify(await planSvc.getMyPlan(ids.customerA!, ids.plan!));
-    for (const secret of [VENDOR_PHONE, "+923339990002", `mp-owner-${tag}@test.local`, String(VENDOR_PRICE), "Secret Street", "vendorCost", "vendorPrice", "margin", "commission", "payout"]) {
+  test("customer plan JSON: vendor phone only after the advance (standard plan); never vendor price, commission or margin", async () => {
+    const plan = await planSvc.getMyPlan(ids.customerA!, ids.plan!);
+    const view = JSON.stringify(plan);
+    for (const secret of ["+923339990002", `mp-owner-${tag}@test.local`, String(VENDOR_PRICE), "Secret Street", "vendorCost", "vendorPrice", "margin", "commission", "payout"]) {
       assert.ok(!view.includes(secret), `customer plan leaked ${secret}`);
+    }
+    const venue = plan.items.find((it) => it.id === ids.item1)!;
+    assert.deepEqual(venue.vendorContact, { businessName: "Green Acres Farmhouse", phone: VENDOR_PHONE });
+    assert.deepEqual(venue.vendorBalance, { amountMinor: String(FINAL_PRICE - (FINAL_PRICE * 20) / 100), receivedAt: null });
+    assert.equal(plan.payment.balancePaidTo, "vendors");
+    // Declined/replaced items never booked carry no contact.
+    assert.ok(plan.items.filter((it) => !it.booking).every((it) => it.vendorContact === null));
+  });
+
+  test("payouts: only a super admin lists and marks them paid; the vendor confirms the balance", async () => {
+    const adminAuth = randomUUID();
+    const admin = await prisma.user.create({
+      data: { email: `mp-payadmin-${tag}@test.local`, authUserId: adminAuth, roles: { create: [{ role: "super_admin" }] }, profile: { create: { displayName: "Pay Admin" } } },
+    });
+    try {
+      // Vendor saves a bank account; a bad IBAN is refused; nobody reads it via Supabase.
+      const bad = await http("/api/vendor/payout-account", AUTH.owner, { method: "PUT", body: JSON.stringify({ bankName: "Meezan", accountTitle: "Green Acres", iban: "1234" }) });
+      assert.equal(bad.status, 400);
+      const saved = await http("/api/vendor/payout-account", AUTH.owner, { method: "PUT", body: JSON.stringify({ bankName: "Meezan Bank", accountTitle: "Green Acres", iban: "pk36 scbl 0000 0011 2345 6702" }) });
+      assert.equal(saved.status, 200, saved.text);
+      assert.equal(JSON.parse(saved.text).iban, "PK36SCBL0000001123456702");
+      await assert.rejects(asUser(ids.owner!, (tx) => tx.$queryRawUnsafe(`select "payoutIban" from vendors limit 1`)), /permission denied/);
+      await assert.rejects(asUser(ids.owner!, (tx) => tx.$queryRawUnsafe(`select * from vendor_payouts limit 1`)), /permission denied/);
+
+      // Coordinators and customers can't see payouts.
+      assert.equal((await http("/api/admin/payouts", AUTH.coordinator)).status, 403);
+      assert.equal((await http(`/api/admin/payouts/${ids.payout1}/paid`, AUTH.coordinator, { method: "POST", body: JSON.stringify({ reference: "FT123" }) })).status, 403);
+
+      const list = await http("/api/admin/payouts", adminAuth);
+      assert.equal(list.status, 200, list.text);
+      const row = (JSON.parse(list.text) as Array<{ id: string; bankAccount: { iban: string } | null; vendor: { businessName: string } }>).find((p) => p.id === ids.payout1)!;
+      assert.equal(row.vendor.businessName, "Green Acres Farmhouse");
+      assert.equal(row.bankAccount?.iban, "PK36SCBL0000001123456702");
+
+      const noRef = await http(`/api/admin/payouts/${ids.payout1}/paid`, adminAuth, { method: "POST", body: JSON.stringify({}) });
+      assert.equal(noRef.status, 400);
+      const paid = await http(`/api/admin/payouts/${ids.payout1}/paid`, adminAuth, { method: "POST", body: JSON.stringify({ reference: "IBFT-778899" }) });
+      assert.equal(paid.status, 200, paid.text);
+      assert.equal(JSON.parse(paid.text).status, "paid");
+      const twice = await http(`/api/admin/payouts/${ids.payout1}/paid`, adminAuth, { method: "POST", body: JSON.stringify({ reference: "again" }) });
+      assert.equal(twice.status, 422);
+      const out = await prisma.ledgerEntry.findMany({ where: { bookingId: ids.booking1, account: { in: ["vendor_payable", "vendor_paid_out"] } } });
+      const payable = out.filter((l) => l.account === "vendor_payable").reduce((t, l) => t + (l.direction === "credit" ? l.amount : -l.amount), 0n);
+      assert.equal(payable, 0n, "nothing left owed to the vendor");
+
+      // The vendor sees the transfer and confirms the customer paid the balance.
+      const mine = JSON.parse((await http("/api/vendor/payouts", AUTH.owner)).text) as Array<{ id: string; status: string; reference: string }>;
+      assert.deepEqual(mine.find((p) => p.id === ids.payout1) && { status: "paid", reference: "IBFT-778899" }, { status: "paid", reference: "IBFT-778899" });
+      const other = await http(`/api/vendor/bookings/${ids.booking1}/balance-received`, AUTH.coordinator, { method: "POST" });
+      assert.equal(other.status, 403);
+      const got = await http(`/api/vendor/bookings/${ids.booking1}/balance-received`, AUTH.owner, { method: "POST" });
+      assert.equal(got.status, 200, got.text);
+      const plan = await planSvc.getMyPlan(ids.customerA!, ids.plan!);
+      assert.ok(plan.items.find((it) => it.id === ids.item1)!.vendorBalance?.receivedAt);
+    } finally {
+      await prisma.auditLog.deleteMany({ where: { actorUserId: admin.id } });
+      await prisma.user.delete({ where: { id: admin.id } });
     }
   });
 
   test("HTTP: customer endpoints leak nothing; direct vendor paths are closed; team routes are staff-only", async () => {
-    const secrets = [VENDOR_PHONE, "+923339990002", `mp-owner-${tag}@test.local`, String(VENDOR_PRICE), "Secret Street", "privateNote", "ownerUserId", "commission"];
+    const secrets = ["+923339990002", `mp-owner-${tag}@test.local`, String(VENDOR_PRICE), "Secret Street", "privateNote", "ownerUserId", "commission", "payoutIban"];
     for (const path of [`/api/plans/${ids.plan}`, "/api/plans", "/api/bookings", `/api/bookings/${ids.booking1}`, `/api/vendors?city=e2e-city-${tag}`, `/api/vendors/mp-venue-${tag}`]) {
       const res = await http(path, AUTH.customerA);
       assert.equal(res.status, 200, `${path} → ${res.status} ${res.text.slice(0, 200)}`);
       for (const s of secrets) assert.ok(!res.text.includes(s), `${path} leaked ${s}`);
+      // The vendor phone is released only inside the customer's own paid standard plan.
+      if (!path.startsWith(`/api/plans/${ids.plan}`)) assert.ok(!res.text.includes(VENDOR_PHONE), `${path} leaked the vendor phone`);
     }
     const other = await http(`/api/plans/${ids.plan}`, AUTH.customerB);
     assert.equal(other.status, 404);
@@ -458,7 +545,7 @@ describe("managed plans", { skip: !enabled ? reason : false }, () => {
     await assert.rejects(planSvc.reviewMehflix(ids.customerA!, ids.plan!, { rating: 4 }), /already/);
   });
 
-  test("cancelling well ahead refunds the booking amount in full and frees the vendors", async () => {
+  test("cancelling well ahead refunds the vendor's share of the advance; Mehflix's booking service is kept", async () => {
     const d = draft({ sessions: [{ key: "d1", name: "Party", date: "2032-06-01", start: "18:00", end: "22:00" }], items: [{ vendorId: ids.vendor1!, sessionKey: "d1" }] });
     const plan = await planSvc.submitPlan(ids.customerA!, ["customer"], d);
     await teamSvc.updateItem(ids.coordinator!, plan.id, plan.items[0]!.id, { vendorStatus: "confirmed", vendorCostMinor: 500_000_00 });
@@ -466,12 +553,26 @@ describe("managed plans", { skip: !enabled ? reason : false }, () => {
     await planSvc.acceptProposal(ids.customerA!, plan.id, sent.proposals[0]!.id);
     await planSvc.payBookingAmount(ids.customerA!, plan.id, randomUUID());
 
+    // Advance 100,000 = vendor share 50,000 + 10% commission 50,000.
     const quote = await planSvc.cancellationQuote(ids.customerA!, plan.id);
     assert.equal(quote.refundPercent, 100);
-    const cancelled = await planSvc.cancelPlan(ids.customerA!, plan.id, "Date changed");
+    assert.equal(quote.refundMinor, String(50_000_00));
+    assert.equal(quote.serviceNonRefundable, true);
+    const [first, second] = await Promise.allSettled([
+      planSvc.cancelPlan(ids.customerA!, plan.id, "Date changed"),
+      planSvc.cancelPlan(ids.customerA!, plan.id, "Date changed"),
+    ]);
+    const cancelled = first.status === "fulfilled" ? first.value : await planSvc.getMyPlan(ids.customerA!, plan.id);
+    if (second.status === "rejected") assert.equal((second.reason as { statusCode?: number }).statusCode, 409);
     assert.equal(cancelled.status, "cancelled");
-    assert.equal(cancelled.payment.refundedMinor, String(100_000_00));
+    assert.equal(cancelled.payment.refundedMinor, String(50_000_00), "refunded once, vendor share only");
+    assert.equal(await prisma.refund.count({ where: { planRequestId: plan.id } }), 1);
     assert.equal(await prisma.booking.count({ where: { planItem: { planRequestId: plan.id }, status: "cancelled" } }), 1);
+    const po = await prisma.vendorPayout.findFirstOrThrow({ where: { booking: { planItem: { planRequestId: plan.id } } } });
+    assert.equal(po.status, "cancelled");
+    assert.equal(po.amountMinor, 0n);
+    const after = await planSvc.getMyPlan(ids.customerA!, plan.id);
+    assert.ok(after.items.every((it) => it.vendorContact === null), "no contacts once cancelled");
   });
   test("team members: only a super admin adds or removes planners", async () => {
     const adminAuth = randomUUID();
@@ -566,6 +667,18 @@ describe("managed plans", { skip: !enabled ? reason : false }, () => {
       await planSvc.payBookingAmount(ids.customerA!, plan.id, randomUUID());
       const payment = await prisma.payment.findFirstOrThrow({ where: { planRequestId: plan.id } });
       assert.equal(payment.amount, BigInt(80_000_00 + FEE));
+      // The fee goes to its own ledger line; the vendor is owed 20% minus commission.
+      const fee = await prisma.ledgerEntry.findFirstOrThrow({ where: { paymentId: payment.id, account: "management_fee" } });
+      assert.equal(fee.amount, BigInt(FEE));
+      const po = await prisma.vendorPayout.findFirstOrThrow({ where: { booking: { planItem: { planRequestId: plan.id } } } });
+      assert.equal(po.amountMinor, BigInt(80_000_00 - 40_000_00));
+      // Full management never shares contacts, on either side.
+      const view = await planSvc.getMyPlan(ids.customerA!, plan.id);
+      assert.equal(view.items[0]!.vendorContact, null);
+      assert.equal(view.payment.balancePaidTo, "event_manager");
+      const vendorList = JSON.parse((await http("/api/vendor/bookings", AUTH.owner)).text) as Array<{ id: string; customerContact: unknown }>;
+      const managedBooking = await prisma.booking.findFirstOrThrow({ where: { planItem: { planRequestId: plan.id } } });
+      assert.equal(vendorList.find((b) => b.id === managedBooking.id)!.customerContact, null);
     } finally {
       await restore();
     }

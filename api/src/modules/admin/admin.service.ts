@@ -306,8 +306,8 @@ export async function getMarketplaceAnalytics() {
     }),
     prisma.refund.aggregate({ where: { status: "succeeded" }, _sum: { amount: true } }),
     prisma.ledgerEntry.groupBy({
-      by: ["direction"],
-      where: { account: "platform_escrow" },
+      by: ["account", "direction"],
+      where: { account: { in: ["platform_escrow", "vendor_payable", "mehflix_commission", "management_fee"] } },
       _sum: { amount: true },
     }),
     prisma.dispute.count({ where: { status: { in: ["open", "under_review"] } } }),
@@ -318,8 +318,10 @@ export async function getMarketplaceAnalytics() {
 
   const grossPaid = payments._sum.amount ?? 0n;
   const refunded = refunds._sum.amount ?? 0n;
-  const escrowCredit = escrowByDirection.find((row) => row.direction === "credit")?._sum.amount ?? 0n;
-  const escrowDebit = escrowByDirection.find((row) => row.direction === "debit")?._sum.amount ?? 0n;
+  const balanceOf = (account: string) => {
+    const sum = (direction: string) => escrowByDirection.find((row) => row.account === account && row.direction === direction)?._sum.amount ?? 0n;
+    return sum("credit") - sum("debit");
+  };
 
   return {
     generatedAt: now.toISOString(),
@@ -335,7 +337,13 @@ export async function getMarketplaceAnalytics() {
       refunded: refunded.toString(),
       netPaid: (grossPaid - refunded).toString(),
     },
-    ledger: { platformEscrowBalance: (escrowCredit - escrowDebit).toString() },
+    ledger: {
+      platformEscrowBalance: balanceOf("platform_escrow").toString(),
+      // Vendors' share of advances not yet transferred.
+      vendorPayableBalance: balanceOf("vendor_payable").toString(),
+      commissionEarned: balanceOf("mehflix_commission").toString(),
+      managementFeesEarned: balanceOf("management_fee").toString(),
+    },
     disputes: { open: openDisputes },
     reviews: { pendingModeration: pendingReviews },
     subscriptions: { active: activeSubscriptions, featured: featuredSubscriptions },

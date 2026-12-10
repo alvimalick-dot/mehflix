@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { vendorPayoutOf } from "../plans/plan.common";
+import { contactsShared, vendorPayoutOf } from "../plans/plan.common";
 import type { VendorRequestResponse } from "@mehflix/shared";
 import { prisma } from "../../config/prisma";
 import { audit } from "../../lib/audit";
@@ -52,9 +52,10 @@ const bookingInclude = {
           type: { select: { code: true, name: true } },
           city: { select: { name: true } },
           guestCount: true,
-          customer: { select: { profile: { select: { displayName: true } } } },
+          customer: { select: { phone: true, profile: { select: { displayName: true } } } },
           plan: {
             select: {
+              serviceLevel: true,
               eventManager: {
                 select: {
                   phone: true,
@@ -69,6 +70,7 @@ const bookingInclude = {
   },
   package: { select: { id: true, name: true } },
   planItem: { select: { cost: { select: { vendorCostMinor: true } } } },
+  payout: { select: { amountMinor: true, status: true, reference: true, paidAt: true } },
 } satisfies Prisma.BookingInclude;
 
 type VendorManagedBooking = Prisma.BookingGetPayload<{ include: typeof bookingInclude }>;
@@ -127,6 +129,29 @@ function bookingView(booking: VendorManagedBooking) {
     eventManager: manager
       ? { name: manager.profile?.displayName ?? null, phone: manager.phone }
       : null,
+    /**
+     * Standard plans: once the advance is paid, the vendor gets the customer's
+     * contact details to arrange the day and collect the balance directly.
+     * Full-management plans never share them; the event manager is the contact.
+     */
+    customerContact: contactsShared(event.plan?.serviceLevel, booking)
+      ? { name: event.customer.profile?.displayName ?? null, phone: event.customer.phone }
+      : null,
+    /** Mehflix's transfer of the vendor's share of the advance. */
+    payout: booking.payout
+      ? {
+          amountMinor: booking.payout.amountMinor.toString(),
+          status: booking.payout.status,
+          reference: booking.payout.reference,
+          paidAt: booking.payout.paidAt,
+        }
+      : null,
+    /** The rest of the price, which the customer pays the vendor directly. */
+    balanceMinor:
+      booking.commissionMinor === null || !booking.payout || booking.status === "cancelled"
+        ? null
+        : (booking.agreedAmount - booking.commissionMinor - booking.payout.amountMinor).toString(),
+    balanceReceivedAt: booking.balanceReceivedAt,
   };
 }
 

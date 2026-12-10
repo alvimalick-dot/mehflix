@@ -84,6 +84,25 @@ export function advanceOf(p: { totalMinor: bigint; managementFeeMinor: bigint },
   return percentOf(p.totalMinor - p.managementFeeMinor, pct) + p.managementFeeMinor;
 }
 
+/**
+ * The vendor's share of the advance Mehflix collected for one booking: the advance
+ * part of the line price minus Mehflix's commission, never below zero. Mehflix
+ * transfers this to the vendor; the customer pays the rest of the price to the
+ * vendor directly.
+ */
+export function advanceShareOf(price: bigint, commissionMinor: bigint, pct: number): bigint {
+  const share = percentOf(price, pct) - commissionMinor;
+  return share > 0n ? share : 0n;
+}
+
+/**
+ * Contacts are exchanged only on standard plans, once the advance is paid, and only
+ * on commission bookings: plans booked under the old no-contact terms keep them.
+ */
+export function contactsShared(serviceLevel: string | null | undefined, booking: { status: string; commissionMinor: bigint | null }): boolean {
+  return serviceLevel === "standard" && booking.commissionMinor !== null && (booking.status === "paid" || booking.status === "completed");
+}
+
 export function percentOf(amount: bigint, pct: number): bigint {
   return (amount * BigInt(Math.round(pct * 100))) / 10_000n;
 }

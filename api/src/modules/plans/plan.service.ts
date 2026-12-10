@@ -17,7 +17,9 @@ import { getPaymentProvider } from "../../lib/payments/provider";
 import { postLedger, serializePayment } from "../payments/payments.service";
 import {
   advanceOf,
+  advanceShareOf,
   bookingAmountPercent,
+  contactsShared,
   notifyTeam,
   percentOf,
   pickRefundRule,
@@ -45,7 +47,7 @@ const customerPlanInclude = {
     include: {
       vendor: {
         select: {
-          id: true, slug: true, businessName: true, ratingAvg: true, ratingCount: true,
+          id: true, slug: true, businessName: true, ratingAvg: true, ratingCount: true, phone: true, owner: { select: { phone: true } },
           category: { select: { slug: true, name: true } },
           city: { select: { name: true } },
           media: { where: { isPublic: true }, orderBy: { sortOrder: "asc" as const }, take: 1, select: { storagePath: true } },
@@ -53,7 +55,11 @@ const customerPlanInclude = {
       },
       package: { select: { id: true, name: true } },
       eventSession: { select: { id: true, name: true, startsAt: true } },
-      bookings: { where: { deletedAt: null }, select: { id: true, status: true }, take: 1 },
+      bookings: {
+        where: { deletedAt: null },
+        select: { id: true, status: true, agreedAmount: true, commissionMinor: true, balanceReceivedAt: true, payout: { select: { amountMinor: true } } },
+        take: 1,
+      },
     },
   },
   proposals: { orderBy: { version: "desc" as const }, include: { lines: true } },
@@ -69,7 +75,18 @@ type CustomerPlan = Prisma.PlanRequestGetPayload<{ include: typeof customerPlanI
 
 const money = (v: bigint | null | undefined) => (v === null || v === undefined ? null : v.toString());
 
-/** What a customer may see about their plan. No vendor contact, cost or margin. */
+function vendorBalanceOf(
+  serviceLevel: string,
+  b: { status: string; agreedAmount: bigint; commissionMinor: bigint | null; balanceReceivedAt: Date | null; payout: { amountMinor: bigint } | null } | undefined,
+) {
+  if (!b || !b.payout || b.commissionMinor === null || !contactsShared(serviceLevel, b)) return null;
+  return { amountMinor: (b.agreedAmount - b.commissionMinor - b.payout.amountMinor).toString(), receivedAt: b.balanceReceivedAt };
+}
+
+/**
+ * What a customer may see about their plan. No cost or commission; vendor contact
+ * details only on standard plans once the advance is paid.
+ */
 async function toCustomerPlan(p: CustomerPlan) {
   const pct = await bookingAmountPercent();
   const accepted = p.proposals.find((x) => x.status === "accepted") ?? null;
@@ -116,7 +133,14 @@ async function toCustomerPlan(p: CustomerPlan) {
       },
       package: it.package,
       session: it.eventSession ? { id: it.eventSession.id, name: it.eventSession.name, startsAt: it.eventSession.startsAt } : null,
-      booking: it.bookings[0] ?? null,
+      booking: it.bookings[0] ? { id: it.bookings[0].id, status: it.bookings[0].status } : null,
+      /** Standard plans, once the advance is paid: talk to the vendor directly. */
+      vendorContact:
+        it.bookings[0] && contactsShared(p.serviceLevel, it.bookings[0])
+          ? { businessName: it.vendor.businessName, phone: it.vendor.phone ?? it.vendor.owner.phone }
+          : null,
+      /** What is left to pay this vendor directly (standard plans with per-vendor commission). */
+      vendorBalance: vendorBalanceOf(p.serviceLevel, it.bookings[0]),
     })),
     proposals: p.proposals.map((pr) => ({
       id: pr.id,
@@ -139,7 +163,10 @@ async function toCustomerPlan(p: CustomerPlan) {
       bookingAmountMinor: money(bookingAmount),
       paidMinor: paid.toString(),
       refundedMinor: refunded.toString(),
-      // What is still owed on the agreed total after the booking amount (settled with the event manager).
+      // Standard plans: the balance is paid to each vendor directly. Full management:
+      // settled through the Mehflix event manager.
+      balancePaidTo: p.serviceLevel === "standard" ? "vendors" : "event_manager",
+      // What is still owed on the agreed total after the booking amount.
       balanceMinor: accepted && p.status !== "cancelled" ? (accepted.totalMinor > paid - refunded ? accepted.totalMinor - (paid - refunded) : 0n).toString() : null,
       payments: p.payments.map((x) => serializePayment(x)),
     },
@@ -461,7 +488,10 @@ export async function payBookingAmount(userId: string, planId: string, idempoten
         },
       });
       await postLedger(tx, { planRequestId: planId, paymentId: payment.id, amount, currency: payment.currency, account: "customer_advance", direction: "debit" });
-      await postLedger(tx, { planRequestId: planId, paymentId: payment.id, amount, currency: payment.currency, account: "platform_escrow", direction: "credit" });
+      // Proposals sent before per-vendor commission keep the old single escrow line.
+      const split = proposal.lines.every((l) => l.commissionMinor !== null);
+      if (!split) await postLedger(tx, { planRequestId: planId, paymentId: payment.id, amount, currency: payment.currency, account: "platform_escrow", direction: "credit" });
+      let vendorShares = 0n;
 
       for (const it of items) {
         const s = it.eventSession ?? firstSession;
@@ -486,6 +516,21 @@ export async function payBookingAmount(userId: string, planId: string, idempoten
         await tx.bookingStateEvent.create({
           data: { bookingId: booking.id, fromStatus: null, toStatus: "paid", actorUserId: userId, reason: "Booked by Mehflix for a customer plan" },
         });
+        if (split) {
+          const share = advanceShareOf(booking.agreedAmount, booking.commissionMinor ?? 0n, pct);
+          vendorShares += share;
+          await postLedger(tx, { bookingId: booking.id, paymentId: payment.id, amount: share, currency: payment.currency, account: "vendor_payable", direction: "credit" });
+          await tx.vendorPayout.create({ data: { bookingId: booking.id, vendorId: booking.vendorId, amountMinor: share, currency: payment.currency } });
+        }
+      }
+      if (split) {
+        // What is left after vendor shares and the fee is Mehflix's commission
+        // (including any paisa lost to rounding the per-line advance).
+        const fee = proposal.managementFeeMinor;
+        if (fee > 0n) await postLedger(tx, { planRequestId: planId, paymentId: payment.id, amount: fee, currency: payment.currency, account: "management_fee", direction: "credit" });
+        const commission = amount - fee - vendorShares;
+        if (commission < 0n) throw new Error("Advance split went negative");
+        await postLedger(tx, { planRequestId: planId, paymentId: payment.id, amount: commission, currency: payment.currency, account: "mehflix_commission", direction: "credit" });
       }
       await tx.event.update({ where: { id: plan.eventId }, data: { status: "booked" } });
     });
@@ -508,33 +553,88 @@ export async function payBookingAmount(userId: string, planId: string, idempoten
 // Cancel
 // ---------------------------------------------------------------------------
 
+/**
+ * Pending vendor payouts of a booked plan. A plan paid under per-vendor commission
+ * has one per booking; older plans have none and use the whole-payment refund.
+ */
+async function openPayouts(db: Tx | typeof prisma, planId: string) {
+  return db.vendorPayout.findMany({
+    where: { status: "pending", booking: { planItem: { planRequestId: planId }, deletedAt: null } },
+    orderBy: { createdAt: "asc" },
+  });
+}
+
+/**
+ * The refund for cancelling now. Under per-vendor commission only the vendors'
+ * share of the advance is refundable (by the refund rule); Mehflix's booking
+ * service (commission and management fee) is not.
+ */
+function refundSplit(paid: { amount: bigint }[], payouts: { id: string; amountMinor: bigint }[], hasSplit: boolean, refundPercent: number) {
+  if (!hasSplit) {
+    const total = paid.reduce((s, x) => s + x.amount, 0n);
+    return { refundMinor: percentOf(total, refundPercent), perPayout: [] as { id: string; refund: bigint }[] };
+  }
+  const perPayout = payouts.map((p) => ({ id: p.id, refund: percentOf(p.amountMinor, refundPercent) }));
+  return { refundMinor: perPayout.reduce((s, x) => s + x.refund, 0n), perPayout };
+}
+
+async function planHasSplit(db: Tx | typeof prisma, planId: string) {
+  const n = await db.ledgerEntry.count({ where: { planRequestId: planId, account: "mehflix_commission" } });
+  return n > 0;
+}
+
 export async function cancelPlan(userId: string, planId: string, reason?: string) {
   const plan = await loadOwnPlan(userId, planId);
   if (plan.status === "cancelled") return reload(userId, planId);
   if (plan.status === "completed") throw new UnprocessableError("A completed event can't be cancelled.");
 
-  const paid = plan.payments.filter((x) => x.status === "succeeded" || x.status === "refunded");
   const firstStart = plan.event.sessions[0]?.startsAt ?? new Date();
   const hoursBefore = (firstStart.getTime() - Date.now()) / 3_600_000;
   const rule = await pickRefundRule(hoursBefore);
 
-  await prisma.$transaction(async (tx) => {
-    for (const payment of paid) {
-      const refundable = percentOf(payment.amount, rule.refundPercent);
-      if (refundable > 0n) {
-        const refund = await tx.refund.create({
-          data: { paymentId: payment.id, planRequestId: planId, amount: refundable, currency: payment.currency, status: "succeeded", reason: `Cancelled · ${rule.label}` },
-        });
-        await postLedger(tx, { planRequestId: planId, paymentId: payment.id, amount: refundable, currency: payment.currency, account: "platform_escrow", direction: "debit" });
-        await postLedger(tx, { planRequestId: planId, paymentId: payment.id, amount: refundable, currency: payment.currency, account: "customer_advance", direction: "credit" });
-        if (refundable >= payment.amount) await tx.payment.update({ where: { id: payment.id }, data: { status: "refunded" } });
-        await audit(userId, "plan.refund", "refund", refund.id, { amount: refundable.toString() });
+  await prisma.$transaction(async (tx: Tx) => {
+    // Claim the plan first so two cancels (or a cancel racing a payment) can't both refund.
+    await setPlanStatus(tx, plan, "cancelled", userId, reason, { cancelledAt: new Date(), cancelReason: reason ?? null });
+    const paid = await tx.payment.findMany({ where: { planRequestId: planId, status: "succeeded" }, orderBy: { createdAt: "asc" } });
+    const hasSplit = await planHasSplit(tx, planId);
+
+    if (hasSplit) {
+      const payment = paid[0];
+      const payouts = await openPayouts(tx, planId);
+      const { refundMinor, perPayout } = refundSplit(paid, payouts, true, rule.refundPercent);
+      for (const p of payouts) {
+        const refund = perPayout.find((x) => x.id === p.id)?.refund ?? 0n;
+        const left = p.amountMinor - refund;
+        await tx.vendorPayout.update({ where: { id: p.id }, data: { amountMinor: left, status: left > 0n ? "pending" : "cancelled" } });
+        if (refund > 0n && payment) {
+          await postLedger(tx, { bookingId: p.bookingId, paymentId: payment.id, amount: refund, currency: payment.currency, account: "vendor_payable", direction: "debit" });
+          await postLedger(tx, { bookingId: p.bookingId, paymentId: payment.id, amount: refund, currency: payment.currency, account: "customer_advance", direction: "credit" });
+        }
       }
-      const kept = payment.amount - refundable;
-      if (kept > 0n) {
-        // Kept to cover vendors for a late cancellation (split decided by the team).
-        await postLedger(tx, { planRequestId: planId, paymentId: payment.id, amount: kept, currency: payment.currency, account: "platform_escrow", direction: "debit" });
-        await postLedger(tx, { planRequestId: planId, paymentId: payment.id, amount: kept, currency: payment.currency, account: "cancellation_retained", direction: "credit" });
+      if (refundMinor > 0n && payment) {
+        const refund = await tx.refund.create({
+          data: { paymentId: payment.id, planRequestId: planId, amount: refundMinor, currency: payment.currency, status: "succeeded", reason: `Cancelled · ${rule.label}` },
+        });
+        await audit(userId, "plan.refund", "refund", refund.id, { amount: refundMinor.toString() });
+      }
+    } else {
+      for (const payment of paid) {
+        const refundable = percentOf(payment.amount, rule.refundPercent);
+        if (refundable > 0n) {
+          const refund = await tx.refund.create({
+            data: { paymentId: payment.id, planRequestId: planId, amount: refundable, currency: payment.currency, status: "succeeded", reason: `Cancelled · ${rule.label}` },
+          });
+          await postLedger(tx, { planRequestId: planId, paymentId: payment.id, amount: refundable, currency: payment.currency, account: "platform_escrow", direction: "debit" });
+          await postLedger(tx, { planRequestId: planId, paymentId: payment.id, amount: refundable, currency: payment.currency, account: "customer_advance", direction: "credit" });
+          if (refundable >= payment.amount) await tx.payment.update({ where: { id: payment.id }, data: { status: "refunded" } });
+          await audit(userId, "plan.refund", "refund", refund.id, { amount: refundable.toString() });
+        }
+        const kept = payment.amount - refundable;
+        if (kept > 0n) {
+          // Kept to cover vendors for a late cancellation (split decided by the team).
+          await postLedger(tx, { planRequestId: planId, paymentId: payment.id, amount: kept, currency: payment.currency, account: "platform_escrow", direction: "debit" });
+          await postLedger(tx, { planRequestId: planId, paymentId: payment.id, amount: kept, currency: payment.currency, account: "cancellation_retained", direction: "credit" });
+        }
       }
     }
 
@@ -544,7 +644,6 @@ export async function cancelPlan(userId: string, planId: string, reason?: string
       await tx.bookingStateEvent.create({ data: { bookingId: b.id, fromStatus: b.status, toStatus: "cancelled", actorUserId: userId, reason: "Customer cancelled the plan" } });
     }
     await tx.proposal.updateMany({ where: { planRequestId: planId, status: { in: ["sent", "countered"] } }, data: { status: "superseded" } });
-    await setPlanStatus(tx, plan, "cancelled", userId, reason, { cancelledAt: new Date(), cancelReason: reason ?? null });
     await tx.event.update({ where: { id: plan.eventId }, data: { status: "cancelled" } });
   });
 
@@ -556,11 +655,23 @@ export async function cancelPlan(userId: string, planId: string, reason?: string
 /** What cancelling now would refund (shown before the customer confirms). */
 export async function cancellationQuote(userId: string, planId: string) {
   const plan = await loadOwnPlan(userId, planId);
-  const paid = plan.payments.filter((x) => x.status === "succeeded").reduce((s, x) => s + x.amount, 0n);
+  const paidRows = plan.payments.filter((x) => x.status === "succeeded");
+  const paid = paidRows.reduce((s, x) => s + x.amount, 0n);
   const firstStart = plan.event.sessions[0]?.startsAt ?? new Date();
   const hoursBefore = (firstStart.getTime() - Date.now()) / 3_600_000;
   const rule = await pickRefundRule(hoursBefore);
-  return { paidMinor: paid.toString(), refundPercent: rule.refundPercent, refundMinor: percentOf(paid, rule.refundPercent).toString(), rule: rule.label, rules: await planRefundRules() };
+  const hasSplit = await planHasSplit(prisma, planId);
+  const payouts = hasSplit ? await openPayouts(prisma, planId) : [];
+  const { refundMinor } = refundSplit(paidRows, payouts, hasSplit, rule.refundPercent);
+  return {
+    paidMinor: paid.toString(),
+    refundPercent: rule.refundPercent,
+    refundMinor: refundMinor.toString(),
+    // True when Mehflix's booking service (commission and any management fee) is not refundable.
+    serviceNonRefundable: hasSplit,
+    rule: rule.label,
+    rules: await planRefundRules(),
+  };
 }
 
 // ---------------------------------------------------------------------------

@@ -268,6 +268,12 @@ enum ServiceLevel {
   managed
 }
 
+enum VendorPayoutStatus {
+  pending
+  paid
+  cancelled
+}
+
 enum PlanItemVendorStatus {
   pending
   confirmed
@@ -525,6 +531,11 @@ model Vendor {
   phone                 String?
   phoneVerifiedAt       DateTime?
   cnicHash              String?
+  /// Where Mehflix sends payouts (manual bank transfer). API-only columns.
+  payoutBankName        String?
+  payoutAccountTitle    String?
+  payoutIban            String?
+  payoutAccountSetAt    DateTime?
   fields                Json?
   trustTier             TrustTier          @default(listed)
   verificationStatus    VerificationStatus @default(draft)
@@ -968,28 +979,30 @@ model QuoteItem {
 // ---------------------------------------------------------------------------
 
 model Booking {
-  id              String        @id @default(uuid()) @db.Uuid
-  customerUserId  String        @db.Uuid
-  vendorId        String        @db.Uuid
-  eventSessionId  String        @db.Uuid
-  packageId       String?       @db.Uuid
-  quoteId         String?       @db.Uuid
+  id                String        @id @default(uuid()) @db.Uuid
+  customerUserId    String        @db.Uuid
+  vendorId          String        @db.Uuid
+  eventSessionId    String        @db.Uuid
+  packageId         String?       @db.Uuid
+  quoteId           String?       @db.Uuid
   /// Set when the Mehflix team booked this vendor for a customer plan.
-  planItemId      String?       @db.Uuid
-  startAt         DateTime
-  endAt           DateTime
-  timezone        String        @default("Asia/Karachi")
-  status          BookingStatus @default(requested)
-  agreedAmount    BigInt
-  currency        String        @default("PKR") @db.Char(3)
-  depositAmount   BigInt        @default(0)
+  planItemId        String?       @db.Uuid
+  startAt           DateTime
+  endAt             DateTime
+  timezone          String        @default("Asia/Karachi")
+  status            BookingStatus @default(requested)
+  agreedAmount      BigInt
+  currency          String        @default("PKR") @db.Char(3)
+  depositAmount     BigInt        @default(0)
   /// Managed bookings: commission copied from the accepted proposal line at payment.
-  commissionBps   Int?
-  commissionMinor BigInt?
-  idempotencyKey  String?
-  deletedAt       DateTime?
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  commissionBps     Int?
+  commissionMinor   BigInt?
+  /// Standard plans: the vendor confirms the customer paid it the balance directly.
+  balanceReceivedAt DateTime?
+  idempotencyKey    String?
+  deletedAt         DateTime?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
   customer      User                @relation("CustomerBookings", fields: [customerUserId], references: [id])
   vendor        Vendor              @relation(fields: [vendorId], references: [id])
@@ -997,6 +1010,7 @@ model Booking {
   package       Package?            @relation(fields: [packageId], references: [id])
   quote         Quote?              @relation(fields: [quoteId], references: [id])
   planItem      PlanItem?           @relation(fields: [planItemId], references: [id])
+  payout        VendorPayout?
   stateEvents   BookingStateEvent[]
   payments      Payment[]
   review        Review?
@@ -1472,4 +1486,26 @@ model PlatformReview {
   customer User        @relation(fields: [customerUserId], references: [id])
 
   @@map("platform_reviews")
+}
+
+/// What Mehflix owes a vendor out of the customer's advance: the vendor's share of the
+/// advance minus Mehflix's commission. Paid by bank transfer; a super admin marks it paid.
+model VendorPayout {
+  id           String             @id @default(uuid()) @db.Uuid
+  bookingId    String             @unique @db.Uuid
+  vendorId     String             @db.Uuid
+  amountMinor  BigInt
+  currency     String             @default("PKR") @db.Char(3)
+  status       VendorPayoutStatus @default(pending)
+  reference    String?
+  paidAt       DateTime?
+  paidByUserId String?            @db.Uuid
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([vendorId])
+  @@map("vendor_payouts")
 }
