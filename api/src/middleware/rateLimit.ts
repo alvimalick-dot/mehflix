@@ -10,6 +10,21 @@ function sameSecret(a: string, b: string): boolean {
   return timingSafeEqual(x, y);
 }
 
+/** The request carries the website's shared key (MEHFLIX_PROXY_KEY = WEB_PROXY_KEY). */
+export function fromWebsite(req: Request, proxyKey: string | undefined = env.WEB_PROXY_KEY): boolean {
+  const sentKey = req.header("x-mehflix-proxy-key");
+  return Boolean(proxyKey && sentKey && sameSecret(sentKey, proxyKey));
+}
+
+/**
+ * A cached public read made by the website server on behalf of all visitors (key, but no
+ * visitor IP and no login). Per-visitor limits don't apply: the website's cache absorbs
+ * the traffic, and limiting it would block every visitor at once.
+ */
+export function websiteSharedRead(req: Request, proxyKey: string | undefined = env.WEB_PROXY_KEY): boolean {
+  return req.method === "GET" && !req.header("x-mehflix-client-ip") && !req.headers.authorization && fromWebsite(req, proxyKey);
+}
+
 /**
  * The caller's IP. The website calls the API from its own server for every visitor, so it
  * forwards the visitor's IP with a shared key; the header is ignored without the right key.
@@ -17,7 +32,7 @@ function sameSecret(a: string, b: string): boolean {
 export function clientIp(req: Request, proxyKey: string | undefined = env.WEB_PROXY_KEY): string {
   const sentKey = req.header("x-mehflix-proxy-key");
   const forwarded = req.header("x-mehflix-client-ip")?.trim();
-  if (proxyKey && sentKey && forwarded && isIP(forwarded) && sameSecret(sentKey, proxyKey)) return forwarded;
+  if (sentKey && forwarded && isIP(forwarded) && fromWebsite(req, proxyKey)) return forwarded;
   return req.ip ?? "unknown";
 }
 
@@ -33,6 +48,11 @@ export function rateLimitKey(req: Request): string {
     return `t:${createHash("sha256").update(header.slice(7)).digest("base64url").slice(0, 32)}`;
   }
   return `ip:${ipKeyGenerator(clientIp(req))}`;
+}
+
+/** After authenticate(): one bucket per verified account, however many tokens it refreshes. */
+export function accountKey(req: Request): string {
+  return req.auth?.userId ? `u:${req.auth.userId}` : rateLimitKey(req);
 }
 
 /** Sign-in, sign-up and OTP: per client IP, never per token. */
@@ -60,5 +80,37 @@ export const apiLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: rateLimitKey,
+  skip: (req) => websiteSharedRead(req),
   message: { error: "Too many requests." },
+});
+
+/** Vendor search: scrapers and scripts calling the API directly. */
+export const searchLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: rateLimitKey,
+  skip: (req) => websiteSharedRead(req),
+  message: { error: "Too many searches. Please wait a minute and try again." },
+});
+
+/** Sending a plan to the team: a person sends a handful a day, not dozens an hour. */
+export const planSubmitLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: accountKey,
+  message: { error: "You've sent a lot of plans in the last hour. Please wait before sending another." },
+});
+
+/** Messages and counter-offers to the team, per signed-in person. */
+export const planChatLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: accountKey,
+  message: { error: "You're sending messages too quickly. Please wait a few minutes." },
 });

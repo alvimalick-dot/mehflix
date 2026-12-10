@@ -12,3 +12,4 @@ import "./integration/managed-plans.db.test";
 import "./integration/vendor-requests.db.test";
 import "./integration/demo-data.db.test";
 import "./integration/auth-roles.db.test";
+import "./integration/rate-limits.db.test";

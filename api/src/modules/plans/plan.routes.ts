@@ -11,6 +11,7 @@ import {
 } from "@mehflix/shared";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticate } from "../../middleware/auth";
+import { planChatLimiter, planSubmitLimiter } from "../../middleware/rateLimit";
 import { validateBody, validateParams } from "../../middleware/validate";
 import * as svc from "./plan.service";
 
@@ -21,7 +22,7 @@ router.use(authenticate);
 const planParam = z.object({ planId: uuidSchema });
 const proposalParam = planParam.extend({ proposalId: uuidSchema });
 
-router.post("/", validateBody(planSubmitSchema), asyncHandler(async (req, res) => {
+router.post("/", planSubmitLimiter, validateBody(planSubmitSchema), asyncHandler(async (req, res) => {
   res.status(201).json(await svc.submitPlan(req.auth!.userId, req.auth!.roles, req.body));
 }));
 
@@ -33,11 +34,11 @@ router.get("/:planId", validateParams(planParam), asyncHandler(async (req, res) 
   res.json(await svc.getMyPlan(req.auth!.userId, req.params.planId));
 }));
 
-router.post("/:planId/messages", validateParams(planParam), validateBody(planMessageSchema), asyncHandler(async (req, res) => {
+router.post("/:planId/messages", planChatLimiter, validateParams(planParam), validateBody(planMessageSchema), asyncHandler(async (req, res) => {
   res.status(201).json(await svc.postCustomerMessage(req.auth!.userId, req.params.planId, req.body.body));
 }));
 
-router.post("/:planId/proposals/:proposalId/counter", validateParams(proposalParam), validateBody(proposalCounterSchema), asyncHandler(async (req, res) => {
+router.post("/:planId/proposals/:proposalId/counter", planChatLimiter, validateParams(proposalParam), validateBody(proposalCounterSchema), asyncHandler(async (req, res) => {
   res.json(await svc.counterProposal(req.auth!.userId, req.params.planId, req.params.proposalId, req.body));
 }));
 

@@ -49,17 +49,23 @@ export async function getAccessToken(): Promise<string | undefined> {
   return jar.get(SESSION_COOKIE)?.value || undefined;
 }
 
-/** The visitor's IP for the API's rate limits, sent only when MEHFLIX_PROXY_KEY is set. */
-async function visitorHeaders(): Promise<Record<string, string>> {
+/**
+ * Proves to the API that the call comes from this website (MEHFLIX_PROXY_KEY) and, for
+ * per-visitor calls, whose request it is, so the API rate-limits each visitor separately.
+ */
+async function visitorHeaders(withVisitorIp: boolean): Promise<Record<string, string>> {
   const key = process.env.MEHFLIX_PROXY_KEY;
   if (!key) return {};
+  const out: Record<string, string> = { "X-Mehflix-Proxy-Key": key };
+  if (!withVisitorIp) return out;
   try {
     const h = await headers();
     const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip")?.trim();
-    return ip ? { "X-Mehflix-Proxy-Key": key, "X-Mehflix-Client-Ip": ip } : {};
+    if (ip) out["X-Mehflix-Client-Ip"] = ip;
   } catch {
-    return {}; // Outside a request (build time): nothing to forward.
+    // Outside a request (build time): no visitor to forward.
   }
+  return out;
 }
 
 export async function api<T>(path: string, req: ApiRequest = {}): Promise<T> {
@@ -83,9 +89,9 @@ export async function api<T>(path: string, req: ApiRequest = {}): Promise<T> {
 
   const cached = revalidate !== undefined && method === "GET" && !headers.Authorization;
   // Every visitor reaches the API through this server, so tell the API who the visitor
-  // is; it trusts this only with the shared key. Cached public reads skip it so the
-  // cache stays shared.
-  if (!cached) Object.assign(headers, await visitorHeaders());
+  // is; it trusts this only with the shared key. Cached public reads are shared by all
+  // visitors, so they carry only the key (no visitor IP) and the cache stays shared.
+  Object.assign(headers, await visitorHeaders(!cached));
 
   let res: Response;
   try {

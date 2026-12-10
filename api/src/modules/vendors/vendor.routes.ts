@@ -3,7 +3,7 @@ import { z } from "zod";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticate, requireRole } from "../../middleware/auth";
 import { validateBody, validateQuery, validateParams } from "../../middleware/validate";
-import { uploadLimiter } from "../../middleware/rateLimit";
+import { searchLimiter, uploadLimiter } from "../../middleware/rateLimit";
 import { uuidSchema } from "@mehflix/shared";
 import {
   vendorDraftSchema,
@@ -21,7 +21,7 @@ const vendorIdParam = z.object({ vendorId: uuidSchema });
 const slugParam = z.object({ slug: z.string() });
 
 // Public
-router.get("/", validateQuery(publicVendorQuerySchema), asyncHandler(async (req, res) => {
+router.get("/", searchLimiter, validateQuery(publicVendorQuerySchema), asyncHandler(async (req, res) => {
   res.json(await svc.listVendors(req.query as never));
 }));
 

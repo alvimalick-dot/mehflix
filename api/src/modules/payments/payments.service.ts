@@ -90,6 +90,8 @@ export async function listBookingPayments(userId: string, bookingId: string) {
 export async function payDeposit(userId: string, bookingId: string, input: { idempotencyKey?: string }) {
   const booking = await loadBookingParticipants(bookingId);
   if (booking.customerUserId !== userId) throw new ForbiddenError("Only the customer can pay for this booking.");
+  // Managed bookings are paid once, through the plan's booking amount (POST /api/plans/:id/pay).
+  if (booking.planItemId) throw new ForbiddenError("This booking is paid through your plan. Open your plan to pay.");
 
   if (input.idempotencyKey) {
     const existing = await prisma.payment.findUnique({ where: { idempotencyKey: input.idempotencyKey } });
