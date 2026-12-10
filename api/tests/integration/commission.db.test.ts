@@ -33,6 +33,15 @@ async function http(path: string, who: string | null, init: RequestInit = {}) {
 const setCommission = (who: string, body: unknown) =>
   http(`/api/admin/vendors/${ids.vendor}/commission`, who, { method: "PUT", body: JSON.stringify(body) });
 
+/** A signed-in user talking to Supabase directly (REST), not through the API. */
+async function asSignedIn<T>(userId: string, sql: string): Promise<T> {
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe("SET LOCAL ROLE authenticated");
+    await tx.$queryRaw`SELECT set_config('request.jwt.claim.sub', ${userId}, true)`;
+    return tx.$queryRawUnsafe<T>(sql);
+  });
+}
+
 async function asAnon<T>(sql: string): Promise<T> {
   return prisma.$transaction(async (tx) => {
     await tx.$executeRawUnsafe("SET LOCAL ROLE anon");
@@ -144,5 +153,23 @@ describe("vendor commission", { skip: !enabled ? reason : false }, () => {
       const bad = await http("/api/admin/settings/protected_advance_percent", AUTH.admin, { method: "PATCH", body: JSON.stringify({ value }) });
       assert.equal(bad.status, 400, String(value));
     }
+  });
+
+  test("signed-in users can't write anything directly or read commission columns", async () => {
+    const denied = /permission denied/;
+    // The vendor owner can't approve itself or change its commission behind the API's back.
+    await assert.rejects(asSignedIn(ids.owner!, `update vendors set "commissionBps" = 0, "verificationStatus" = 'approved' where id = '${ids.vendor}'`), denied);
+    await assert.rejects(asSignedIn(ids.customer!, `update users set status = 'active' where id = '${ids.customer}'`), denied);
+    await assert.rejects(asSignedIn(ids.customer!, `update bookings set "agreedAmount" = 1`), denied);
+    await assert.rejects(asSignedIn(ids.customer!, `insert into events ("id", "customerUserId", "title", "updatedAt") values (gen_random_uuid(), '${ids.customer}', 'x', now())`), denied);
+    await assert.rejects(asSignedIn(ids.customer!, `delete from notifications`), denied);
+    await assert.rejects(asAnon(`update vendors set "businessName" = 'x'`), denied);
+    for (const sql of [`select "commissionMinor" from bookings`, `select "commissionBps" from proposal_lines`]) {
+      await assert.rejects(asSignedIn(ids.customer!, sql), denied, sql);
+    }
+    // Ordinary reads of their own rows still work.
+    await asSignedIn(ids.customer!, `select id, status, "agreedAmount" from bookings`);
+    const row = await prisma.vendor.findUniqueOrThrow({ where: { id: ids.vendor } });
+    assert.equal(row.commissionBps, 1250, "unchanged");
   });
 });

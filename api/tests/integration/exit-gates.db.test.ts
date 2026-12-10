@@ -420,14 +420,18 @@ describe("exit gate: privilege escalation blocked", { skip: !enabled ? reason : 
       asUser(vendorOwnerId, async (tx) => {
         await tx.$executeRaw`UPDATE "vendors" SET "suspendedAt" = now() WHERE "id" = ${vendorId}::uuid`;
       }),
-      /privileged vendor fields|insufficient_privilege/i,
+      /privileged vendor fields|insufficient_privilege|permission denied/i,
     );
   });
 
-  test("a vendor owner may still edit non-privileged profile fields", async () => {
-    await asUser(vendorOwnerId, async (tx) => {
-      await tx.$executeRaw`UPDATE "vendors" SET "description" = 'owner-edited' WHERE "id" = ${vendorId}::uuid`;
-    });
+  test("a vendor owner edits its profile through the API only, never directly", async () => {
+    await assert.rejects(
+      asUser(vendorOwnerId, async (tx) => {
+        await tx.$executeRaw`UPDATE "vendors" SET "description" = 'owner-edited' WHERE "id" = ${vendorId}::uuid`;
+      }),
+      /permission denied/i,
+    );
+    await vendorService.updateVendor(vendorOwnerId, vendorId, { description: "owner-edited" });
     const vendor = await prisma.vendor.findUnique({ where: { id: vendorId }, select: { description: true } });
     assert.equal(vendor?.description, "owner-edited");
   });

@@ -961,25 +961,28 @@ model QuoteItem {
 // ---------------------------------------------------------------------------
 
 model Booking {
-  id             String        @id @default(uuid()) @db.Uuid
-  customerUserId String        @db.Uuid
-  vendorId       String        @db.Uuid
-  eventSessionId String        @db.Uuid
-  packageId      String?       @db.Uuid
-  quoteId        String?       @db.Uuid
+  id              String        @id @default(uuid()) @db.Uuid
+  customerUserId  String        @db.Uuid
+  vendorId        String        @db.Uuid
+  eventSessionId  String        @db.Uuid
+  packageId       String?       @db.Uuid
+  quoteId         String?       @db.Uuid
   /// Set when the Mehflix team booked this vendor for a customer plan.
-  planItemId     String?       @db.Uuid
-  startAt        DateTime
-  endAt          DateTime
-  timezone       String        @default("Asia/Karachi")
-  status         BookingStatus @default(requested)
-  agreedAmount   BigInt
-  currency       String        @default("PKR") @db.Char(3)
-  depositAmount  BigInt        @default(0)
-  idempotencyKey String?
-  deletedAt      DateTime?
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  planItemId      String?       @db.Uuid
+  startAt         DateTime
+  endAt           DateTime
+  timezone        String        @default("Asia/Karachi")
+  status          BookingStatus @default(requested)
+  agreedAmount    BigInt
+  currency        String        @default("PKR") @db.Char(3)
+  depositAmount   BigInt        @default(0)
+  /// Managed bookings: commission copied from the accepted proposal line at payment.
+  commissionBps   Int?
+  commissionMinor BigInt?
+  idempotencyKey  String?
+  deletedAt       DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
 
   customer      User                @relation("CustomerBookings", fields: [customerUserId], references: [id])
   vendor        Vendor              @relation(fields: [vendorId], references: [id])
@@ -1396,11 +1399,16 @@ model Proposal {
 }
 
 model ProposalLine {
-  id         String  @id @default(uuid()) @db.Uuid
-  proposalId String  @db.Uuid
-  planItemId String  @db.Uuid
-  priceMinor BigInt
-  label      String?
+  id              String  @id @default(uuid()) @db.Uuid
+  proposalId      String  @db.Uuid
+  planItemId      String  @db.Uuid
+  priceMinor      BigInt
+  label           String?
+  /// Snapshot when the proposal was sent: the vendor's commission rate and Mehflix's
+  /// share of priceMinor. The vendor's payout is priceMinor - commissionMinor.
+  /// Null only on proposals sent before commissions existed.
+  commissionBps   Int?
+  commissionMinor BigInt?
 
   proposal Proposal @relation(fields: [proposalId], references: [id], onDelete: Cascade)
   planItem PlanItem @relation(fields: [planItemId], references: [id], onDelete: Cascade)
