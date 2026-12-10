@@ -65,7 +65,13 @@ export default async function PayPage({ params }: { params: Promise<{ id: string
         <KeyValue
           items={[
             ["Agreed total", accepted ? pkr(rupees(accepted.totalMinor)) : "—"],
-            [`Booking amount (${p.payment.bookingAmountPercent}%)`, pkr(rupees(p.payment.bookingAmountMinor))],
+            ...(accepted && Number(accepted.managementFeeMinor ?? 0) > 0
+              ? ([["Full management by Mehflix", pkr(rupees(accepted.managementFeeMinor))]] as [string, string][])
+              : []),
+            [
+              `Booking amount (${p.payment.bookingAmountPercent}%${accepted && Number(accepted.managementFeeMinor ?? 0) > 0 ? " of the vendors + the fee" : ""})`,
+              pkr(rupees(p.payment.bookingAmountMinor)),
+            ],
             ["Paid later, with your event manager", accepted && p.payment.bookingAmountMinor ? pkr(rupees(accepted.totalMinor) - rupees(p.payment.bookingAmountMinor)) : "—"],
           ]}
         />

@@ -26,8 +26,9 @@ export const VERIFICATION_TRANSITIONS: Record<VerificationStatus, readonly Verif
 export const PLAN_TRANSITIONS: Record<PlanStatus, readonly PlanStatus[]> = {
   submitted: ["in_review", "proposal_sent", "cancelled"],
   in_review: ["proposal_sent", "cancelled"],
-  proposal_sent: ["proposal_sent", "negotiating", "accepted", "cancelled"],
-  negotiating: ["proposal_sent", "cancelled"],
+  // in_review: the customer changed the service level, so the open proposal is withdrawn.
+  proposal_sent: ["proposal_sent", "negotiating", "accepted", "in_review", "cancelled"],
+  negotiating: ["proposal_sent", "in_review", "cancelled"],
   accepted: ["booked", "cancelled"],
   booked: ["completed", "cancelled"],
   completed: [],

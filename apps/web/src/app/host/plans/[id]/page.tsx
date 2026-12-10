@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { acceptProposal, cancelPlan, reviewMehflix, sendPlanMessage } from "@/app/actions/plan";
+import { acceptProposal, cancelPlan, changeServiceLevel, reviewMehflix, sendPlanMessage } from "@/app/actions/plan";
+import { ServiceLevelOptions } from "@/components/plan/service-level";
 import { ActionForm } from "@/components/plan/action-form";
 import { PlanStatusPill, VendorStatusText } from "@/components/plan/status";
 import { ButtonLink, Card, Display, Field, Input, KeyValue, PageHeader, Textarea } from "@/components/ui";
 import { LoadError } from "@/components/ui/load-error";
 import { ApiError } from "@/lib/api/client";
 import { loadOrError, rupees } from "@/lib/api/load";
-import { describeRefundRule, formatDate, formatTime, getCancellationQuote, getMyPlan, PLAN_STEPS, type CustomerPlan, type ProposalView } from "@/lib/api/plans";
+import { describeRefundRule, formatDate, formatTime, getCancellationQuote, getManagementFee, getMyPlan, PLAN_STEPS, type CustomerPlan, type ProposalView } from "@/lib/api/plans";
 import { cn, pkr } from "@/lib/cn";
 
 export const metadata: Metadata = { title: "Your plan · MEHFLIX" };
@@ -54,6 +55,8 @@ export default async function PlanPage({
   const accepted = p.proposals.find((x) => x.status === "accepted") ?? null;
   const stepIndex = PLAN_STEPS.findIndex((s) => s.status.includes(p.status));
   const vendorName = (itemId: string) => p.items.find((i) => i.id === itemId)?.vendor.businessName ?? "Item";
+  const levelChangeable = ["submitted", "in_review", "proposal_sent", "negotiating"].includes(p.status);
+  const feeMinor = levelChangeable ? await getManagementFee() : null;
 
   return (
     <div>
@@ -178,6 +181,24 @@ export default async function PlanPage({
             </section>
           )}
 
+          <Card title="Service">
+            <p className="text-sm">
+              <strong>{p.serviceLevel === "managed" ? "Full management" : "Standard"}</strong>
+              {p.serviceLevel === "managed"
+                ? ": a Mehflix event manager handles your vendors and runs the day."
+                : ": after the booking amount you get each vendor’s contact and deal with them directly."}
+            </p>
+            {levelChangeable && (
+              <details className="mt-3">
+                <summary className="min-h-11 cursor-pointer content-center text-sm font-bold">Change</summary>
+                <ActionForm action={changeServiceLevel} hidden={{ planId: p.id }} submitLabel="Save" variant="ink" size="sm" className="mt-2">
+                  <ServiceLevelOptions feeMinor={feeMinor} current={p.serviceLevel} />
+                  {current && <p className="text-xs text-muted">Changing this withdraws the current proposal; the team sends a new one.</p>}
+                </ActionForm>
+              </details>
+            )}
+          </Card>
+
           <Card title="Days">
             <ul className="grid gap-2 text-sm">
               {p.event.sessions.map((s) => (
@@ -276,6 +297,14 @@ function ProposalTable({ proposal, vendorName }: { proposal: ProposalView; vendo
             <td className="py-2 text-end tnum">{money(l.priceMinor)}</td>
           </tr>
         ))}
+        {Number(proposal.managementFeeMinor ?? 0) > 0 && (
+          <tr className="border-b border-line">
+            <th scope="row" className="py-2 text-start font-normal">
+              Full management by Mehflix
+            </th>
+            <td className="py-2 text-end tnum">{money(proposal.managementFeeMinor)}</td>
+          </tr>
+        )}
         <tr>
           <th scope="row" className="pt-3 text-start">
             Total
@@ -320,8 +349,14 @@ function NextStep({ plan: p, current, vendorName }: { plan: CustomerPlan; curren
           <ProposalTable proposal={current} vendorName={vendorName} />
         </div>
         <p className="mt-2 text-xs text-muted">
-          To book, you pay {p.payment.bookingAmountPercent}% now ({money(String(Math.round((Number(current.totalMinor) * p.payment.bookingAmountPercent) / 100)))}). The rest
-          is settled before the event.
+          {(() => {
+            const fee = Number(current.managementFeeMinor ?? 0);
+            const advance = Math.round(((Number(current.totalMinor) - fee) * p.payment.bookingAmountPercent) / 100) + fee;
+            return fee > 0
+              ? `To book, you pay ${p.payment.bookingAmountPercent}% of the vendors plus the management fee now (${money(String(advance))}).`
+              : `To book, you pay ${p.payment.bookingAmountPercent}% now (${money(String(advance))}).`;
+          })()}{" "}
+          The rest is settled before the event.
         </p>
 
         {countered ? (

@@ -7,7 +7,7 @@ import { notify } from "../../lib/notify";
 import { audit } from "../../lib/audit";
 import { vendorPrivateInclude, toPrivateVendor } from "../vendors/vendor.serialize";
 import { recomputeVendorRanking } from "../vendors/ranking.service";
-import { ADVANCE_PERCENT_KEY, bookingAmountPercent } from "../plans/plan.common";
+import { ADVANCE_PERCENT_KEY, MANAGEMENT_FEE_KEY, bookingAmountPercent } from "../plans/plan.common";
 
 export async function listVendorQueue(query: {
   status?: string; q?: string; page: number; pageSize: number;
@@ -240,6 +240,9 @@ export async function setVendorCommission(actorUserId: string, vendorId: string,
 }
 
 export async function updatePlatformSetting(actorUserId: string, key: string, value: unknown) {
+  if (key === MANAGEMENT_FEE_KEY && (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0 || value > 100_000_000_00)) {
+    throw new BadRequestError("The management fee must be a whole amount in paisa, from 0 up to Rs 10 crore.");
+  }
   if (key === ADVANCE_PERCENT_KEY) {
     if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > 100) {
       throw new BadRequestError("The advance must be a percentage above 0 and at most 100.");

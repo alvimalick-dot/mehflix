@@ -71,7 +71,7 @@ export default async function TeamPlanPage({ params }: { params: Promise<{ id: s
       <PageHeader
         crumbs={[{ label: "Plans", href: "/team/plans" }, { label: p.event.title }]}
         title={p.event.title}
-        subtitle={[p.event.type?.name, p.event.city?.name, p.event.guestCount ? `${p.event.guestCount} guests` : null, `sent ${formatDate(p.submittedAt, true)}`]
+        subtitle={[p.serviceLevel === "managed" ? "Full management" : "Standard", p.event.type?.name, p.event.city?.name, p.event.guestCount ? `${p.event.guestCount} guests` : null, `sent ${formatDate(p.submittedAt, true)}`]
           .filter(Boolean)
           .join(" · ")}
         actions={<PlanStatusPill status={p.status} className="text-sm" />}
@@ -302,7 +302,8 @@ export default async function TeamPlanPage({ params }: { params: Promise<{ id: s
                 ["Latest proposal", money(p.money.latestProposalTotalMinor)],
                 ["Mehflix commission", money(p.money.commissionMinor)],
                 ["Vendors receive", money(p.money.vendorPayoutTotalMinor)],
-                [`Booking amount (${p.money.bookingAmountPercent}%)`, money(p.money.bookingAmountMinor)],
+                ...(Number(p.money.managementFeeMinor ?? 0) > 0 ? ([["Management fee", money(p.money.managementFeeMinor)]] as [string, string][]) : []),
+                [`Booking amount (${p.money.bookingAmountPercent}%${Number(p.money.managementFeeMinor ?? 0) > 0 ? " + fee" : ""})`, money(p.money.bookingAmountMinor)],
               ]}
             />
             {p.money.payments.length > 0 && (
@@ -335,7 +336,7 @@ export default async function TeamPlanPage({ params }: { params: Promise<{ id: s
             )}
           </Card>
 
-          {["accepted", "booked"].includes(p.status) && (
+          {p.serviceLevel === "managed" && ["accepted", "booked"].includes(p.status) && (
             <Card title="Event manager">
               <p className="text-sm">{p.eventManager ? `${p.eventManager.name ?? "Team member"} · ${p.eventManager.phone ?? "no phone"}` : "Not set. The customer sees this person’s name and number."}</p>
               <ActionForm action={setEventManager} hidden={hidden} submitLabel="Set event manager" variant="secondary" size="sm" className="mt-3">

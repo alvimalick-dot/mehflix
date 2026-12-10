@@ -47,6 +47,7 @@ export type PlanDraft = z.infer<typeof planDraftSchema>;
 export const planSubmitSchema = planDraftSchema
   .extend({
     idempotencyKey: uuidSchema,
+    serviceLevel: z.enum(["standard", "managed"]).default("standard"),
     items: z.array(planItemInputSchema).min(1, "Add at least one vendor to your plan.").max(30),
   })
   .superRefine((v, ctx) => {
@@ -70,6 +71,10 @@ export const planSubmitSchema = planDraftSchema
     }
   });
 export type PlanSubmit = z.infer<typeof planSubmitSchema>;
+
+export const serviceLevelSchema = z.enum(["standard", "managed"]);
+export type ServiceLevel = z.infer<typeof serviceLevelSchema>;
+export const planServiceLevelSchema = z.object({ serviceLevel: serviceLevelSchema }).strict();
 
 export const planMessageSchema = z.object({ body: z.string().trim().min(1).max(4000) });
 

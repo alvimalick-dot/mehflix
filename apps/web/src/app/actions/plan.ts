@@ -170,6 +170,7 @@ export async function sendPlan(_prev: FormState, _form: FormData): Promise<FormS
   if (missing.length) return { error: missing.join(" ") };
   const body = toSubmitBody(plan!);
   if (!body) return { error: "Something in your plan needs another look. Open My plan and check the dates and times." };
+  body.serviceLevel = text(_form, "serviceLevel") === "managed" ? "managed" : "standard";
 
   let created: { id: string };
   try {
@@ -208,6 +209,21 @@ export async function sendPlanMessage(_prev: FormState, form: FormData): Promise
   const res = await call(`${planPath(planId)}/messages`, { body: body.slice(0, 4000) }, "Sent to the Mehflix team.");
   revalidatePath(`/host/plans/${planId}`);
   return res;
+}
+
+/** Standard or full management; changing it withdraws an open proposal (the team re-prices). */
+export async function changeServiceLevel(_prev: FormState, form: FormData): Promise<FormState> {
+  const planId = text(form, "planId");
+  if (!UUID.test(planId)) return { error: "This plan can’t be changed." };
+  const serviceLevel = text(form, "serviceLevel");
+  if (serviceLevel !== "standard" && serviceLevel !== "managed") return { error: "Choose standard or full management." };
+  try {
+    await api(`${planPath(planId)}/service-level`, { method: "PUT", auth: "required", body: { serviceLevel } });
+  } catch (err) {
+    return { error: describeApiError(err) };
+  }
+  revalidatePath(`/host/plans/${planId}`);
+  return { ok: true, info: "Saved. If a proposal was waiting, the team will send a new one." };
 }
 
 export async function acceptProposal(_prev: FormState, form: FormData): Promise<FormState> {

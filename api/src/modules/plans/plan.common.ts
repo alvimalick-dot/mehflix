@@ -67,6 +67,23 @@ export function commissionOf(price: bigint, bps: number): bigint {
   return (price * BigInt(bps)) / 10_000n;
 }
 
+export const MANAGEMENT_FEE_KEY = "management_fee_minor";
+
+/** The fixed full-management fee (paisa), or null when a super admin hasn't set one. */
+export async function managementFeeMinor(): Promise<bigint | null> {
+  const setting = await prisma.platformSetting.findUnique({ where: { key: MANAGEMENT_FEE_KEY } });
+  const v = setting?.value;
+  return typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? BigInt(v) : null;
+}
+
+/**
+ * The advance for a proposal: the booking-amount percent of the vendor lines, plus the
+ * whole management fee (it is Mehflix's own charge, paid up front).
+ */
+export function advanceOf(p: { totalMinor: bigint; managementFeeMinor: bigint }, pct: number): bigint {
+  return percentOf(p.totalMinor - p.managementFeeMinor, pct) + p.managementFeeMinor;
+}
+
 export function percentOf(amount: bigint, pct: number): bigint {
   return (amount * BigInt(Math.round(pct * 100))) / 10_000n;
 }

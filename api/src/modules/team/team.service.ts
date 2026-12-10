@@ -12,7 +12,7 @@ import { BadRequestError, NotFoundError, UnprocessableError } from "../../lib/er
 import { notify } from "../../lib/notify";
 import { audit } from "../../lib/audit";
 import { recomputeVendorRanking } from "../vendors/ranking.service";
-import { bookingAmountPercent, commissionOf, isTeamMember, percentOf, setPlanStatus } from "../plans/plan.common";
+import { advanceOf, bookingAmountPercent, commissionOf, isTeamMember, managementFeeMinor, setPlanStatus } from "../plans/plan.common";
 
 const teamPlanInclude = {
   customer: { select: { id: true, email: true, phone: true, profile: { select: { displayName: true } } } },
@@ -58,6 +58,7 @@ async function toTeamPlan(p: TeamPlan) {
   return {
     id: p.id,
     status: p.status,
+    serviceLevel: p.serviceLevel,
     submittedAt: p.submittedAt,
     bookedAt: p.bookedAt,
     completedAt: p.completedAt,
@@ -106,6 +107,7 @@ async function toTeamPlan(p: TeamPlan) {
       version: pr.version,
       status: pr.status,
       totalMinor: pr.totalMinor.toString(),
+      managementFeeMinor: pr.managementFeeMinor.toString(),
       validUntil: pr.validUntil,
       message: pr.message,
       // Counter-offers were removed; kept for proposals made before that.
@@ -126,9 +128,10 @@ async function toTeamPlan(p: TeamPlan) {
       latestProposalTotalMinor: s(latest?.totalMinor),
       /** Mehflix's earnings on the latest proposal: the sum of its line commissions. */
       commissionMinor: s(commissionTotal),
-      vendorPayoutTotalMinor: latest && commissionTotal !== null ? (latest.totalMinor - commissionTotal).toString() : null,
+      vendorPayoutTotalMinor: latest && commissionTotal !== null ? (latest.totalMinor - latest.managementFeeMinor - commissionTotal).toString() : null,
       bookingAmountPercent: pct,
-      bookingAmountMinor: latest ? percentOf(latest.totalMinor, pct).toString() : null,
+      bookingAmountMinor: latest ? advanceOf(latest, pct).toString() : null,
+      managementFeeMinor: latest ? latest.managementFeeMinor.toString() : null,
       payments: p.payments.map((x) => ({ id: x.id, amount: x.amount.toString(), status: x.status, provider: x.provider, createdAt: x.createdAt, refunded: x.refunds.reduce((a, r) => a + r.amount, 0n).toString() })),
     },
     messages: p.messages.map((m) => ({ id: m.id, fromTeam: m.fromTeam, author: m.author.profile?.displayName ?? null, body: m.body, createdAt: m.createdAt })),
@@ -161,6 +164,7 @@ export async function listPlans(userId: string, query: { status?: PlanStatus; mi
   return plans.map((p) => ({
     id: p.id,
     status: p.status,
+    serviceLevel: p.serviceLevel,
     submittedAt: p.submittedAt,
     customer: p.customer.profile?.displayName ?? p.customer.email,
     coordinator: p.coordinator?.profile?.displayName ?? null,
@@ -318,8 +322,15 @@ export async function sendProposal(actorId: string, planId: string, input: { lin
       throw new UnprocessableError(`${item.vendor.businessName} has no commission set. Ask a super admin to set one before proposing.`);
     }
   }
-  const total = input.lines.reduce((sum, l) => sum + BigInt(l.priceMinor), 0n);
-  if (total <= 0n) throw new BadRequestError("The proposal total must be above zero.");
+  const linesTotal = input.lines.reduce((sum, l) => sum + BigInt(l.priceMinor), 0n);
+  if (linesTotal <= 0n) throw new BadRequestError("The proposal total must be above zero.");
+  let fee = 0n;
+  if (plan.serviceLevel === "managed") {
+    const configured = await managementFeeMinor();
+    if (configured === null) throw new UnprocessableError("Set the full-management fee in admin settings before proposing a managed plan.");
+    fee = configured;
+  }
+  const total = linesTotal + fee;
   const validUntil = input.validUntil ? new Date(input.validUntil) : new Date(Date.now() + 7 * 24 * 3_600_000);
   if (validUntil <= new Date()) throw new BadRequestError("The proposal must be valid in the future.");
   const version = (plan.proposals[0]?.version ?? 0) + 1;
@@ -331,6 +342,7 @@ export async function sendProposal(actorId: string, planId: string, input: { lin
         planRequestId: planId,
         version,
         totalMinor: total,
+        managementFeeMinor: fee,
         validUntil,
         message: input.message ?? null,
         createdByUserId: actorId,
@@ -360,6 +372,9 @@ export async function postTeamMessage(actorId: string, planId: string, body: str
 export async function setEventManager(actorId: string, planId: string, userId: string) {
   if (!(await isTeamMember(userId))) throw new BadRequestError("The event manager must be a Mehflix team member.");
   const plan = await load(planId);
+  if (plan.serviceLevel !== "managed") {
+    throw new UnprocessableError("Event managers are for full-management plans. On a standard plan the customer deals with the vendors directly.");
+  }
   await prisma.planRequest.update({ where: { id: planId }, data: { eventManagerUserId: userId } });
   await notify({ userId: plan.customerUserId, type: "plan.event_manager", payload: { planId } });
   await audit(actorId, "plan.event_manager", "plan_request", planId, { userId });

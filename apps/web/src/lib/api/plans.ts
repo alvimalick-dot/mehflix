@@ -24,6 +24,8 @@ export type ProposalView = {
   version: number;
   status: "sent" | "countered" | "accepted" | "superseded" | "expired" | "withdrawn" | string;
   totalMinor: string;
+  /** Full-management fee included in the total ("0" on standard plans). */
+  managementFeeMinor: string;
   validUntil: string | null;
   message: string | null;
   counterAmountMinor: string | null;
@@ -34,9 +36,12 @@ export type ProposalView = {
   lines: { planItemId: string; priceMinor: string; label?: string | null }[];
 };
 
+export type ServiceLevel = "standard" | "managed";
+
 export type CustomerPlan = {
   id: string;
   status: PlanStatus;
+  serviceLevel: ServiceLevel;
   submittedAt: string;
   bookedAt: string | null;
   completedAt: string | null;
@@ -113,6 +118,16 @@ export async function getRefundRules(): Promise<RefundRule[]> {
 export type PaymentConfig = { onlinePayments: boolean; testPayments: boolean };
 
 /** Whether checkout can take a payment online. Fails closed: unknown means "no online payment". */
+/** The fixed full-management fee (paisa, as a string), or null if Mehflix hasn't set one. */
+export async function getManagementFee(): Promise<string | null> {
+  try {
+    const raw = await api<Record<string, unknown>>("/api/config/booking-amount", { auth: "none" });
+    return typeof raw?.managementFeeMinor === "string" ? raw.managementFeeMinor : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function getPaymentConfig(): Promise<PaymentConfig> {
   try {
     const raw = await api<Record<string, unknown>>("/api/config/booking-amount", { auth: "none" });
@@ -145,6 +160,7 @@ export type TeamPlanSummary = {
 export type TeamPlan = {
   id: string;
   status: PlanStatus;
+  serviceLevel: ServiceLevel;
   submittedAt: string;
   bookedAt: string | null;
   completedAt: string | null;
@@ -195,6 +211,7 @@ export type TeamPlan = {
     vendorPayoutTotalMinor: string | null;
     bookingAmountPercent: number;
     bookingAmountMinor: string | null;
+    managementFeeMinor: string | null;
     payments: { id: string; amount: string; status: string; provider: string; createdAt: string; refunded: string }[];
   };
   messages: { id: string; fromTeam: boolean; author: string | null; body: string; createdAt: string }[];

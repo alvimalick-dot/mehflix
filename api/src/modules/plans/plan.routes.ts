@@ -4,6 +4,7 @@ import {
   planCancelSchema,
   planMessageSchema,
   planPaySchema,
+  planServiceLevelSchema,
   planSubmitSchema,
   platformReviewSchema,
   uuidSchema,
@@ -35,6 +36,10 @@ router.get("/:planId", validateParams(planParam), asyncHandler(async (req, res) 
 
 router.post("/:planId/messages", planChatLimiter, validateParams(planParam), validateBody(planMessageSchema), asyncHandler(async (req, res) => {
   res.status(201).json(await svc.postCustomerMessage(req.auth!.userId, req.params.planId, req.body.body));
+}));
+
+router.put("/:planId/service-level", validateParams(planParam), validateBody(planServiceLevelSchema), asyncHandler(async (req, res) => {
+  res.json(await svc.setServiceLevel(req.auth!.userId, req.params.planId, req.body.serviceLevel));
 }));
 
 router.post("/:planId/proposals/:proposalId/accept", validateParams(proposalParam), asyncHandler(async (req, res) => {

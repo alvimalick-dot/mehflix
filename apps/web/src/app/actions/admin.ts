@@ -316,3 +316,35 @@ export async function setVendorCommission(_prev: AdminActionState, form: FormDat
   revalidatePath(`/admin/verification/${vendorId}`);
   return { done: true, info: `Commission set to ${raw}%. It applies to proposals sent from now on.` };
 }
+
+/* ------------------------------------------------------------------ */
+/* Money settings (super admin)                                        */
+/* ------------------------------------------------------------------ */
+
+/** Full-management fee, entered in rupees, stored in paisa. */
+export async function setManagementFee(_prev: AdminActionState, form: FormData): Promise<AdminActionState> {
+  const raw = field(form, "rupees").replace(/,/g, "");
+  if (!/^\d{1,9}$/.test(raw)) return { error: "Enter the fee in whole rupees, for example 25000." };
+  try {
+    await api("/api/admin/settings/management_fee_minor", { method: "PATCH", auth: "required", body: { value: Number(raw) * 100 } });
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 400 || err.status === 422)) return { error: err.message };
+    return { error: explain(err, true) };
+  }
+  revalidatePath("/admin/settings");
+  return { done: true, info: `Management fee set to Rs ${Number(raw).toLocaleString("en-PK")}. It applies to proposals sent from now on.` };
+}
+
+/** Booking amount (advance) percent. The API refuses a value below any vendor's commission. */
+export async function setAdvancePercent(_prev: AdminActionState, form: FormData): Promise<AdminActionState> {
+  const raw = field(form, "percent");
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(raw) || Number(raw) <= 0 || Number(raw) > 100) return { error: "Enter a percentage above 0 and at most 100." };
+  try {
+    await api("/api/admin/settings/protected_advance_percent", { method: "PATCH", auth: "required", body: { value: Number(raw) } });
+  } catch (err) {
+    if (err instanceof ApiError && (err.status === 400 || err.status === 422)) return { error: err.message };
+    return { error: explain(err, true) };
+  }
+  revalidatePath("/admin/settings");
+  return { done: true, info: `Booking amount set to ${raw}%.` };
+}

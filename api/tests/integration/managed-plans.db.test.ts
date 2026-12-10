@@ -506,4 +506,68 @@ describe("managed plans", { skip: !enabled ? reason : false }, () => {
       await prisma.user.delete({ where: { id: admin.id } });
     }
   });
+
+  test("service levels: managed adds the fixed fee (paid in full with the advance); switching withdraws the open proposal", async () => {
+    const adminSvc = await import("../../src/modules/admin/admin.service");
+    const FEE = 2_500_000; // Rs 25,000
+    const prev = await prisma.platformSetting.findUnique({ where: { key: "management_fee_minor" } });
+    const restore = async () => {
+      if (prev) await prisma.platformSetting.update({ where: { key: prev.key }, data: { value: prev.value as never } });
+      else await prisma.platformSetting.deleteMany({ where: { key: "management_fee_minor" } });
+    };
+    try {
+      // Bad fee values are refused.
+      for (const value of [-1, 12.5, "25000"]) {
+        await assert.rejects(adminSvc.updatePlatformSetting(ids.coordinator!, "management_fee_minor", value), /management fee/);
+      }
+      await prisma.platformSetting.deleteMany({ where: { key: "management_fee_minor" } });
+
+      // Event managers belong to managed plans only.
+      await assert.rejects(teamSvc.setEventManager(ids.coordinator!, ids.plan!, ids.coordinator!), /full-management plans/);
+
+      const d = draft({ serviceLevel: "managed", sessions: [{ key: "d1", name: "Walima", date: "2033-02-10", start: "19:00", end: "23:00" }], items: [{ vendorId: ids.vendor1!, sessionKey: "d1" }] });
+      const plan = await planSvc.submitPlan(ids.customerA!, ["customer"], d);
+      assert.equal(plan.serviceLevel, "managed");
+      const item = plan.items[0]!.id;
+      await teamSvc.updateItem(ids.coordinator!, plan.id, item, { vendorStatus: "confirmed", vendorCostMinor: 400_000_00 });
+
+      // No fee configured: a managed proposal is refused rather than given away.
+      await assert.rejects(teamSvc.sendProposal(ids.coordinator!, plan.id, { lines: [{ planItemId: item, priceMinor: 400_000_00 }] }), /management fee/);
+      await adminSvc.updatePlatformSetting(ids.coordinator!, "management_fee_minor", FEE);
+
+      const sent = await teamSvc.sendProposal(ids.coordinator!, plan.id, { lines: [{ planItemId: item, priceMinor: 400_000_00 }] });
+      const pr = sent.proposals[0]!;
+      assert.equal(pr.managementFeeMinor, String(FEE));
+      assert.equal(pr.totalMinor, String(400_000_00 + FEE));
+      assert.equal(sent.money.bookingAmountMinor, String(80_000_00 + FEE), "20% of the vendors + the whole fee");
+      assert.equal(sent.money.vendorPayoutTotalMinor, String(400_000_00 - 40_000_00));
+
+      // Switching to standard withdraws the open proposal; the team re-proposes without the fee.
+      const other = await http(`/api/plans/${plan.id}/service-level`, AUTH.customerB, { method: "PUT", body: JSON.stringify({ serviceLevel: "standard" }) });
+      assert.equal(other.status, 404);
+      const bad = await http(`/api/plans/${plan.id}/service-level`, AUTH.customerA, { method: "PUT", body: JSON.stringify({ serviceLevel: "vip" }) });
+      assert.equal(bad.status, 400);
+      const switched = await http(`/api/plans/${plan.id}/service-level`, AUTH.customerA, { method: "PUT", body: JSON.stringify({ serviceLevel: "standard" }) });
+      assert.equal(switched.status, 200, switched.text);
+      const afterSwitch = JSON.parse(switched.text) as { status: string; serviceLevel: string; proposals: Array<{ status: string }> };
+      assert.equal(afterSwitch.serviceLevel, "standard");
+      assert.equal(afterSwitch.status, "in_review");
+      assert.equal(afterSwitch.proposals[0]!.status, "superseded");
+      await assert.rejects(planSvc.acceptProposal(ids.customerA!, plan.id, pr.id), /newer proposal|no longer open/);
+
+      // Back to managed, the team proposes again; after accepting the level is locked.
+      await planSvc.setServiceLevel(ids.customerA!, plan.id, "managed");
+      const again = await teamSvc.sendProposal(ids.coordinator!, plan.id, { lines: [{ planItemId: item, priceMinor: 400_000_00 }] });
+      await planSvc.acceptProposal(ids.customerA!, plan.id, again.proposals[0]!.id);
+      await assert.rejects(planSvc.setServiceLevel(ids.customerA!, plan.id, "standard"), /after you accept/);
+      await teamSvc.setEventManager(ids.coordinator!, plan.id, ids.coordinator!);
+
+      // The advance charged is 20% of the vendors plus the whole fee.
+      await planSvc.payBookingAmount(ids.customerA!, plan.id, randomUUID());
+      const payment = await prisma.payment.findFirstOrThrow({ where: { planRequestId: plan.id } });
+      assert.equal(payment.amount, BigInt(80_000_00 + FEE));
+    } finally {
+      await restore();
+    }
+  });
 });

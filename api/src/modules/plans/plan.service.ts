@@ -16,6 +16,7 @@ import { audit } from "../../lib/audit";
 import { getPaymentProvider } from "../../lib/payments/provider";
 import { postLedger, serializePayment } from "../payments/payments.service";
 import {
+  advanceOf,
   bookingAmountPercent,
   notifyTeam,
   percentOf,
@@ -74,12 +75,13 @@ async function toCustomerPlan(p: CustomerPlan) {
   const accepted = p.proposals.find((x) => x.status === "accepted") ?? null;
   const paid = p.payments.filter((x) => x.status === "succeeded" || x.status === "refunded").reduce((sum, x) => sum + x.amount, 0n);
   const refunded = p.payments.flatMap((x) => x.refunds).filter((r) => r.status === "succeeded").reduce((sum, r) => sum + r.amount, 0n);
-  const bookingAmount = accepted ? percentOf(accepted.totalMinor, pct) : null;
+  const bookingAmount = accepted ? advanceOf(accepted, pct) : null;
   const showManager = p.eventManager && (p.status === "accepted" || p.status === "booked" || p.status === "completed");
 
   return {
     id: p.id,
     status: p.status,
+    serviceLevel: p.serviceLevel,
     submittedAt: p.submittedAt,
     bookedAt: p.bookedAt,
     completedAt: p.completedAt,
@@ -121,6 +123,7 @@ async function toCustomerPlan(p: CustomerPlan) {
       version: pr.version,
       status: pr.status,
       totalMinor: pr.totalMinor.toString(),
+      managementFeeMinor: pr.managementFeeMinor.toString(),
       currency: pr.currency,
       validUntil: pr.validUntil,
       message: pr.message,
@@ -255,7 +258,7 @@ export async function submitPlan(userId: string, roles: string[], input: PlanSub
       }
 
       const plan = await tx.planRequest.create({
-        data: { eventId: event.id, customerUserId: userId, customerNotes: input.notes ?? null, idempotencyKey: input.idempotencyKey },
+        data: { eventId: event.id, customerUserId: userId, customerNotes: input.notes ?? null, idempotencyKey: input.idempotencyKey, serviceLevel: input.serviceLevel ?? "standard" },
       });
       await tx.planItem.createMany({
         data: input.items.map((item) => ({
@@ -329,6 +332,34 @@ export async function postCustomerMessage(userId: string, planId: string, body: 
 }
 
 // ---------------------------------------------------------------------------
+// Service level
+// ---------------------------------------------------------------------------
+
+/**
+ * Standard or full management. Changeable until the customer accepts; an open proposal is
+ * withdrawn (its price no longer fits) and the team sends a new one.
+ */
+export async function setServiceLevel(userId: string, planId: string, serviceLevel: "standard" | "managed") {
+  const plan = await loadOwnPlan(userId, planId);
+  if (plan.serviceLevel === serviceLevel) return reload(userId, planId);
+  if (!["submitted", "in_review", "proposal_sent", "negotiating"].includes(plan.status)) {
+    throw new UnprocessableError("The service level can't be changed after you accept a proposal.");
+  }
+  const reopen = plan.status === "proposal_sent" || plan.status === "negotiating";
+  await prisma.$transaction(async (tx: Tx) => {
+    if (reopen) {
+      await tx.proposal.updateMany({ where: { planRequestId: planId, status: { in: ["sent", "countered"] } }, data: { status: "superseded" } });
+      await setPlanStatus(tx, plan, "in_review", userId, `service level changed to ${serviceLevel}`, { serviceLevel });
+    } else {
+      await tx.planRequest.update({ where: { id: planId }, data: { serviceLevel } });
+    }
+  });
+  await notifyTeam(plan, "team.plan_service_level", { serviceLevel });
+  await audit(userId, "plan.service_level", "plan_request", planId, { from: plan.serviceLevel, to: serviceLevel });
+  return reload(userId, planId);
+}
+
+// ---------------------------------------------------------------------------
 // Proposals: accept (no counter-offers: Mehflix offers the direct price or lower)
 // ---------------------------------------------------------------------------
 
@@ -387,7 +418,7 @@ export async function payBookingAmount(userId: string, planId: string, idempoten
   const proposal = plan.proposals.find((x) => x.status === "accepted");
   if (!proposal) throw new UnprocessableError("Accept a proposal before paying the booking amount.");
   const pct = await bookingAmountPercent();
-  const amount = percentOf(proposal.totalMinor, pct);
+  const amount = advanceOf(proposal, pct);
   if (amount <= 0n) throw new BadRequestError("Nothing is due for this plan.");
 
   const items = await prisma.planItem.findMany({

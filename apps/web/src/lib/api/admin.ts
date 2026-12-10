@@ -536,3 +536,15 @@ export async function getNotifications(): Promise<{ items: AdminNotification[]; 
   const p = paged(r, toNotification);
   return { items: p.items, total: p.total };
 }
+
+/** Money settings a super admin controls: advance percent and full-management fee. */
+export type MoneySettings = { advancePercent: number | null; managementFeeMinor: number | null };
+
+export async function getMoneySettings(): Promise<MoneySettings> {
+  const rows = listOf<Obj>(await api<unknown>("/api/admin/settings", { auth: "required" }));
+  const value = (key: string) => {
+    const v = pick(rows.find((r) => pick(r, "key") === key), "value");
+    return typeof v === "number" && Number.isFinite(v) ? v : null;
+  };
+  return { advancePercent: value("protected_advance_percent"), managementFeeMinor: value("management_fee_minor") };
+}

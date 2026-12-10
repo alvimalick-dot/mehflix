@@ -2,7 +2,7 @@ import { Router } from "express";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { prisma } from "../../config/prisma";
 import { paymentMode } from "../../lib/payments/provider";
-import { bookingAmountPercent, planRefundRules } from "../plans/plan.common";
+import { bookingAmountPercent, managementFeeMinor, planRefundRules } from "../plans/plan.common";
 import { listPlans as listSubscriptionPlans } from "../subscriptions/subscription.service";
 
 const router = Router();
@@ -49,7 +49,8 @@ router.get("/refund-rules", asyncHandler(async (_req, res) => {
  */
 router.get("/booking-amount", asyncHandler(async (_req, res) => {
   const { onlinePayments, testPayments } = paymentMode();
-  res.json({ percent: await bookingAmountPercent(), onlinePayments, testPayments });
+  const fee = await managementFeeMinor();
+  res.json({ percent: await bookingAmountPercent(), onlinePayments, testPayments, managementFeeMinor: fee === null ? null : fee.toString() });
 }));
 
 export default router;

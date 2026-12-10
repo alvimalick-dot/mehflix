@@ -330,10 +330,12 @@ async function main(): Promise<void> {
     { key: "support_email", value: "support@mehflix.pk", description: "Customer support contact." },
   ];
 
+  // Values are only set the first time: re-running the seed must never undo an admin's
+  // change (for example the advance percent, which vendor commissions depend on).
   for (const s of settings) {
     await prisma.platformSetting.upsert({
       where: { key: s.key },
-      update: { value: s.value as never, description: s.description },
+      update: { description: s.description },
       create: { key: s.key, value: s.value as never, description: s.description },
     });
   }
@@ -396,6 +398,13 @@ async function main(): Promise<void> {
     console.log("Reference data seeded. Demo data SKIPPED (NODE_ENV=production; set SEED_DEMO=true only on staging).");
     return;
   }
+
+  // Demo full-management fee (Rs 25,000). On production a super admin sets the real one.
+  await prisma.platformSetting.upsert({
+    where: { key: "management_fee_minor" },
+    update: {},
+    create: { key: "management_fee_minor", value: 2_500_000, description: "Fixed full-management fee in paisa." },
+  });
 
   // -------------------------------------------------------------------------
   // Accounts

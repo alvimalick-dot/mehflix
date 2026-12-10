@@ -4,6 +4,8 @@ import { ActionForm } from "@/components/plan/action-form";
 import { ButtonLink, Card, EmptyState, KeyValue, PageHeader } from "@/components/ui";
 import { loadOrError } from "@/lib/api/load";
 import { getCities, getEventTypes, getVendor } from "@/lib/api/marketplace";
+import { getManagementFee } from "@/lib/api/plans";
+import { ServiceLevelOptions } from "@/components/plan/service-level";
 import { getVerifiedSessionUser } from "@/lib/api/session";
 import { missingForSubmit, readPlan } from "@/lib/plan-draft";
 
@@ -34,10 +36,11 @@ export default async function SubmitPlanPage() {
     );
   }
 
-  const [types, cities, vendors] = await Promise.all([
+  const [types, cities, vendors, feeMinor] = await Promise.all([
     loadOrError(getEventTypes),
     loadOrError(getCities),
     Promise.all(plan.items.map((i) => getVendor(i.slug).then((v) => v.vendor.name).catch(() => "A vendor no longer listed"))),
+    getManagementFee(),
   ]);
   const type = types.ok ? types.data.find((t) => t.code === plan.eventType)?.name : undefined;
   const city = cities.ok ? cities.data.find((c) => c.slug === plan.citySlug)?.name : undefined;
@@ -79,7 +82,9 @@ export default async function SubmitPlanPage() {
         />
       ) : (
         <div className="mt-6 grid gap-3">
-          <ActionForm action={sendPlan} submitLabel="Yes, send my plan" pendingLabel="Sending…" size="lg" />
+          <ActionForm action={sendPlan} submitLabel="Yes, send my plan" pendingLabel="Sending…" size="lg">
+            <ServiceLevelOptions feeMinor={feeMinor} current="standard" />
+          </ActionForm>
           <p className="text-sm text-muted">
             Want to change something first?{" "}
             <a href="/plan" className="font-bold underline">

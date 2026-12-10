@@ -261,6 +261,13 @@ enum PlanStatus {
   @@map("plan_status")
 }
 
+/// Standard: a Mehflix planner arranges the vendors; after the advance the customer deals
+/// with them directly. Managed: an event manager handles everything for a fixed fee.
+enum ServiceLevel {
+  standard
+  managed
+}
+
 enum PlanItemVendorStatus {
   pending
   confirmed
@@ -1295,21 +1302,22 @@ model RefundRule {
 // ---------------------------------------------------------------------------
 
 model PlanRequest {
-  id                    String     @id @default(uuid()) @db.Uuid
-  eventId               String     @unique @db.Uuid
-  customerUserId        String     @db.Uuid
-  status                PlanStatus @default(submitted)
-  assignedCoordinatorId String?    @db.Uuid
-  eventManagerUserId    String?    @db.Uuid
+  id                    String       @id @default(uuid()) @db.Uuid
+  eventId               String       @unique @db.Uuid
+  customerUserId        String       @db.Uuid
+  status                PlanStatus   @default(submitted)
+  serviceLevel          ServiceLevel @default(standard)
+  assignedCoordinatorId String?      @db.Uuid
+  eventManagerUserId    String?      @db.Uuid
   customerNotes         String?
   idempotencyKey        String?
-  submittedAt           DateTime   @default(now())
+  submittedAt           DateTime     @default(now())
   bookedAt              DateTime?
   completedAt           DateTime?
   cancelledAt           DateTime?
   cancelReason          String?
-  createdAt             DateTime   @default(now())
-  updatedAt             DateTime   @updatedAt
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
 
   event          Event             @relation(fields: [eventId], references: [id], onDelete: Cascade)
   customer       User              @relation("CustomerPlans", fields: [customerUserId], references: [id])
@@ -1381,6 +1389,8 @@ model Proposal {
   version            Int
   status             ProposalStatus @default(sent)
   totalMinor         BigInt
+  /// Full-management fee included in totalMinor (0 on standard plans). Paid in full with the advance.
+  managementFeeMinor BigInt         @default(0)
   currency           String         @default("PKR") @db.Char(3)
   validUntil         DateTime?
   message            String?
