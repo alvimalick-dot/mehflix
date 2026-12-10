@@ -226,15 +226,28 @@ describe("managed plans", { skip: !enabled ? reason : false }, () => {
     const alt = withAlt.items.find((x) => x.replacesItemId === i2!.id)!;
     assert.equal(withAlt.items.find((x) => x.id === i2!.id)!.vendorStatus, "replaced");
 
+    // A price below what the vendor costs us is refused.
+    await assert.rejects(
+      teamSvc.sendProposal(ids.coordinator!, ids.plan!, { lines: [{ planItemId: i1!.id, priceMinor: VENDOR_COST - 1 }] }),
+      /below what the vendor costs/,
+    );
     const v1 = await teamSvc.sendProposal(ids.coordinator!, ids.plan!, {
       lines: [{ planItemId: i1!.id, priceMinor: LINE_PRICE }, { planItemId: alt.id, priceMinor: 150_000_00 }],
     });
+    // Paying before accepting is refused.
+    await assert.rejects(planSvc.payBookingAmount(ids.customerA!, ids.plan!, randomUUID()), /Accept a proposal/);
     assert.equal(v1.status, "proposal_sent");
     assert.equal(v1.money.marginMinor, String(LINE_PRICE + 150_000_00 - VENDOR_COST - 100_000_00));
 
     const customerView = await planSvc.getMyPlan(ids.customerA!, ids.plan!);
     const p1 = customerView.proposals[0]!;
     await assert.rejects(planSvc.counterProposal(ids.customerA!, ids.plan!, p1.id, { amountMinor: 2_000_000_00 }), /below/);
+    for (const amountMinor of [0, -100, 1.5, "1000"]) {
+      const res = await http(`/api/plans/${ids.plan}/proposals/${p1.id}/counter`, AUTH.customerA, { method: "POST", body: JSON.stringify({ amountMinor }) });
+      assert.equal(res.status, 400, `counter ${String(amountMinor)} should be rejected`);
+    }
+    const before = await prisma.proposal.findUniqueOrThrow({ where: { id: p1.id } });
+    assert.equal(before.status, "sent");
     const countered = await planSvc.counterProposal(ids.customerA!, ids.plan!, p1.id, { amountMinor: 950_000_00, message: "Can you do 9.5 lakh?" });
     assert.equal(countered.status, "negotiating");
     await assert.rejects(planSvc.acceptProposal(ids.customerA!, ids.plan!, p1.id), /no longer open/);
@@ -283,7 +296,16 @@ describe("managed plans", { skip: !enabled ? reason : false }, () => {
   });
 
   test("paying the booking amount books the vendors exactly once", async () => {
-    const key = randomUUID();
+    // Ten concurrent payments with different keys: one wins, the rest are refused.
+    const keys = Array.from({ length: 10 }, () => randomUUID());
+    const results = await Promise.allSettled(keys.map((k) => planSvc.payBookingAmount(ids.customerA!, ids.plan!, k)));
+    for (const r of results) {
+      if (r.status === "rejected") assert.equal((r.reason as { statusCode?: number }).statusCode, 409, String(r.reason));
+      else assert.equal(r.value.status, "booked");
+    }
+    const winner = await prisma.payment.findMany({ where: { planRequestId: ids.plan } });
+    assert.equal(winner.length, 1);
+    const key = winner[0]!.idempotencyKey!;
     const paid = await planSvc.payBookingAmount(ids.customerA!, ids.plan!, key);
     assert.equal(paid.status, "booked");
     const again = await planSvc.payBookingAmount(ids.customerA!, ids.plan!, key);

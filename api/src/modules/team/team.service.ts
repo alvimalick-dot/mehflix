@@ -298,6 +298,10 @@ export async function sendProposal(actorId: string, planId: string, input: { lin
     const item = plan.items.find((i) => i.id === line.planItemId);
     if (!item) throw new BadRequestError("A proposal line points at a vendor that isn't in this plan.");
     if (item.vendorStatus !== "confirmed") throw new UnprocessableError(`Confirm ${item.vendor.businessName} with the vendor before proposing a price.`);
+    const cost = item.cost?.vendorCostMinor;
+    if (cost !== undefined && BigInt(line.priceMinor) < cost) {
+      throw new UnprocessableError(`The price for ${item.vendor.businessName} is below what the vendor costs us.`);
+    }
   }
   const total = input.lines.reduce((sum, l) => sum + BigInt(l.priceMinor), 0n);
   if (total <= 0n) throw new BadRequestError("The proposal total must be above zero.");
