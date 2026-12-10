@@ -23,6 +23,20 @@ export function formatMoney(
   }).format(fromMinor(amountMinor));
 }
 
+/** Format integer paisa as whole PKR with en-PK grouping and no decimals. */
+export function formatPaisa(amountMinor: number | string, locale = "en-PK"): string {
+  const raw = typeof amountMinor === "number" ? String(amountMinor) : amountMinor;
+  if (!/^-?\d+$/.test(raw)) {
+    throw new TypeError("amountMinor must be an integer number of paisa");
+  }
+  const minor = BigInt(raw);
+  const negative = minor < 0n;
+  const absolute = negative ? -minor : minor;
+  const wholeRupees = (absolute + 50n) / 100n;
+  const formatted = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(wholeRupees);
+  return `PKR ${negative ? "-" : ""}${formatted}`;
+}
+
 export function calcAdvance(totalMinor: number, percent: number): number {
   if (percent < 0 || percent > 100) {
     throw new RangeError("advance percent must be between 0 and 100");

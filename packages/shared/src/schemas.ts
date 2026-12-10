@@ -42,4 +42,17 @@ export const verifyOtpSchema = z.object({
   token: z.string().regex(/^[0-9]{6}$/, "token must be 6 digits"),
 });
 
+export const apiLoginSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(1).max(100),
+});
+
+export const apiRegisterSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(8).max(100),
+  displayName: z.string().trim().min(2).max(120),
+  phone: z.string().trim().regex(/^\+?[1-9]\d{6,14}$/).optional(),
+  role: z.enum(["customer", "vendor"]),
+});
+
 export const idParamSchema = z.object({ id: uuidSchema });

@@ -4,6 +4,7 @@
  */
 import type { Tier } from "@/components/ui";
 import type { Vendor } from "@/lib/types/vendor";
+import { customerPrice, priceText, type PriceDisplay } from "@mehflix/shared";
 import { api, ApiError } from "./client";
 import { listOf, pick, rupees } from "./load";
 
@@ -56,25 +57,8 @@ type ApiPackage = { id?: string; priceMaxAmount?: string | number | null; priceU
 
 const TIERS: Tier[] = ["listed", "verified", "trusted"];
 
-export type PriceDisplay = { mode: "starting_from" | "range" | "on_request" | "fixed"; from: string | null; to: string | null; unit: string | null };
-
-const UNIT_LABEL: Record<string, string> = { per_head: "per head", per_dish: "per dish", per_day: "per day", per_event: "per event" };
-
-/** The one price line customers see. Venues: place only. Catering: a range. Decor and the rest: priced by our team. */
-export function priceText(p: PriceDisplay | null | undefined, categorySlug: string): string {
-  p = customerPrice(p, categorySlug);
-  if (!p || p.mode === "on_request" || !p.from) return "Priced by our team";
-  const unit = p.unit && p.unit !== "per_event" ? ` ${UNIT_LABEL[p.unit] ?? p.unit.replace(/_/g, " ")}` : "";
-  const from = rupees(p.from).toLocaleString("en-PK");
-  if (p.mode === "range" && p.to) return `PKR ${from} – ${rupees(p.to).toLocaleString("en-PK")}${unit}`;
-  return `From PKR ${from}${unit}${categorySlug === "venues" ? " (venue only)" : ""}`;
-}
-
-/** Only these categories show customers a price; everything else is priced by our team. */
-const PRICED_CATEGORIES = new Set(["venues", "catering"]);
-function customerPrice(p: PriceDisplay | null | undefined, categorySlug: string): PriceDisplay | null {
-  return p && PRICED_CATEGORIES.has(categorySlug) ? p : null;
-}
+export { customerPrice, priceText };
+export type { PriceDisplay };
 
 export type UiVendor =Vendor & { id: string; images: string[]; priceDisplay: PriceDisplay | null };
 

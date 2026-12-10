@@ -4,30 +4,11 @@
  */
 import { api } from "./client";
 import { listOf } from "./load";
+import { PLAN_STATUS_LABEL, PLAN_STEPS, type PlanStatus } from "@mehflix/shared";
 
-export type PlanStatus = "submitted" | "in_review" | "proposal_sent" | "negotiating" | "accepted" | "booked" | "completed" | "cancelled";
+export { PLAN_STATUS_LABEL, PLAN_STEPS };
+export type { PlanStatus };
 export type VendorStatus = "pending" | "confirmed" | "declined" | "replaced";
-
-export const PLAN_STATUS_LABEL: Record<PlanStatus, string> = {
-  submitted: "Sent to Mehflix",
-  in_review: "Team is contacting vendors",
-  proposal_sent: "Price proposal ready",
-  negotiating: "Counter-offer sent",
-  accepted: "Accepted, booking amount due",
-  booked: "Booked",
-  completed: "Completed",
-  cancelled: "Cancelled",
-};
-
-/** The customer-facing journey, in order (cancelled is shown separately). */
-export const PLAN_STEPS: { status: PlanStatus[]; label: string }[] = [
-  { status: ["submitted"], label: "Plan sent" },
-  { status: ["in_review"], label: "Team contacts vendors" },
-  { status: ["proposal_sent", "negotiating"], label: "Price proposal" },
-  { status: ["accepted"], label: "Pay booking amount" },
-  { status: ["booked"], label: "Booked" },
-  { status: ["completed"], label: "Event done" },
-];
 
 export type PlanSummary = {
   id: string;

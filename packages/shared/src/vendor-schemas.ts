@@ -46,6 +46,15 @@ export const vendorProfilePatchSchema = z
   .refine((value) => Object.keys(value).length > 0, "Provide at least one field to update.");
 export type VendorProfilePatch = z.infer<typeof vendorProfilePatchSchema>;
 
+export const vendorAvailabilitySchema = z.object({
+  kind: z.enum(["available", "blackout"]),
+  startAt: z.string().datetime(),
+  endAt: z.string().datetime(),
+  timezone: z.string().optional(),
+  note: z.string().optional(),
+});
+export type VendorAvailabilityInput = z.infer<typeof vendorAvailabilitySchema>;
+
 export const publicVendorQuerySchema = paginationSchema
   .extend({
     category: categorySlugSchema.optional(),

@@ -2,12 +2,33 @@ import { Router } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { authenticate } from "../../middleware/auth";
-import { validateParams, validateQuery } from "../../middleware/validate";
-import { uuidSchema, paginationSchema } from "@mehflix/shared";
+import { validateBody, validateParams, validateQuery } from "../../middleware/validate";
+import {
+  uuidSchema,
+  paginationSchema,
+  notificationDeviceRegistrationSchema,
+  notificationDeviceRemovalSchema,
+} from "@mehflix/shared";
 import { prisma } from "../../config/prisma";
 
 const router = Router();
 router.use(authenticate);
+
+router.post("/devices", validateBody(notificationDeviceRegistrationSchema), asyncHandler(async (req, res) => {
+  await prisma.notificationDevice.upsert({
+    where: { token: req.body.token },
+    create: { userId: req.auth!.userId, token: req.body.token, platform: req.body.platform },
+    update: { userId: req.auth!.userId, platform: req.body.platform, updatedAt: new Date() },
+  });
+  res.status(200).json({ registered: true });
+}));
+
+router.delete("/devices", validateBody(notificationDeviceRemovalSchema), asyncHandler(async (req, res) => {
+  const result = await prisma.notificationDevice.deleteMany({
+    where: { userId: req.auth!.userId, token: req.body.token },
+  });
+  res.json({ removed: result.count > 0 });
+}));
 
 router.get("/", validateQuery(paginationSchema.extend({ unreadOnly: z.coerce.boolean().default(false) })), asyncHandler(async (req, res) => {
   const q = req.query as unknown as { page: number; pageSize: number; unreadOnly: boolean };

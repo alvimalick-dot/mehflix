@@ -84,6 +84,11 @@ export const platformReviewSchema = z.object({
   rating: z.number().int().min(1).max(5),
   text: z.string().trim().max(2000).optional(),
 });
+export const customerBookingReviewSchema = z.object({
+  bookingId: uuidSchema,
+  rating: z.number().int().min(1).max(5),
+  text: z.string().trim().min(1).max(2000).optional(),
+});
 
 // --- Team (coordinator) ------------------------------------------------------
 
