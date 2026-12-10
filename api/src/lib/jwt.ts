@@ -69,13 +69,21 @@ async function fetchJwks(): Promise<JwksResponse> {
   return (await response.json()) as JwksResponse;
 }
 
+/** Unknown key ids refetch the key set at most this often (a made-up kid must not hammer Supabase). */
+const JWKS_REFETCH_MIN_MS = 30 * 1000;
+let lastJwksFetch = 0;
+
 async function getSigningKeyPem(kid: string): Promise<string> {
   const now = Date.now();
   const cached = keyCache.get(kid);
   if (cached && cached.expiresAt > now) {
     return cached.pem;
   }
+  if (!cached && now - lastJwksFetch < JWKS_REFETCH_MIN_MS) {
+    throw new UnauthorizedError("Unknown token signing key.");
+  }
 
+  lastJwksFetch = now;
   const jwks = await fetchJwks();
   const jwk = jwks.keys.find((key) => key.kid === kid && key.use !== "enc");
   if (!jwk) {
