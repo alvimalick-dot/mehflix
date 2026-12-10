@@ -189,7 +189,10 @@ export async function listTeamMembers() {
 
 /** Super admin: give an existing account the planner (coordinator) role. They must have signed up first. */
 export async function addTeamMember(actorId: string, email: string) {
-  const user = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
+  const normalizedEmail = email.trim();
+  const user = await prisma.user.findFirst({
+    where: { email: { equals: normalizedEmail, mode: "insensitive" } },
+  });
   if (!user) throw new NotFoundError("No Mehflix account uses that email. Ask them to sign up first, then add them.");
   await setStaffRole(actorId, user.id, "coordinator", true);
   return listTeamMembers();
