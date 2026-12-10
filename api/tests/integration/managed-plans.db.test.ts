@@ -363,6 +363,23 @@ describe("managed plans", { skip: !enabled ? reason : false }, () => {
     assert.equal(adminDenied.status, 403, "coordinators get no reviewer powers");
   });
 
+  test("anon key: public vendor columns only, no contact details or review authors", async () => {
+    const asAnon = <T>(sql: string) =>
+      prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe("SET LOCAL ROLE anon");
+        return tx.$queryRawUnsafe<T>(sql);
+      });
+    const rows = await asAnon<Array<{ businessName: string }>>(`select "businessName" from vendors where id = '${ids.vendor1}'`);
+    assert.equal(rows.length, 1);
+    for (const col of ["phone", "\"addressLine\"", "\"cnicHash\"", "fields", "lat", "\"ownerUserId\"", "\"suspendedReason\""]) {
+      await assert.rejects(asAnon(`select ${col} from vendors limit 1`), /permission denied/, `anon must not read vendors.${col}`);
+    }
+    await assert.rejects(asAnon(`select "customerUserId" from reviews limit 1`), /permission denied/);
+    await assert.rejects(asAnon(`select * from _prisma_migrations limit 1`), /permission denied/);
+    // Signed-in users get the same public columns, never contact details.
+    await assert.rejects(asUser(ids.customerB!, (tx) => tx.$queryRawUnsafe(`select phone from vendors limit 1`)), /permission denied/);
+  });
+
   test("RLS: vendor cost rows are visible to the team only", async () => {
     const asCustomer = await asUser(ids.customerA!, (tx) => tx.$queryRaw<unknown[]>`SELECT * FROM plan_item_costs`);
     assert.equal(asCustomer.length, 0);
