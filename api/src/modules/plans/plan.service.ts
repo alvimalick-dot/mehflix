@@ -9,6 +9,7 @@
 import { Prisma } from "@prisma/client";
 import type { PlanSubmit } from "@mehflix/shared";
 import { prisma } from "../../config/prisma";
+import { liveVendorWhere } from "../vendors/vendor.serialize";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnprocessableError } from "../../lib/errors";
 import { notify } from "../../lib/notify";
 import { audit } from "../../lib/audit";
@@ -199,9 +200,7 @@ export async function submitPlan(userId: string, roles: string[], input: PlanSub
   const vendors = await prisma.vendor.findMany({
     where: {
       id: { in: vendorIds },
-      verificationStatus: "approved",
-      suspendedAt: null,
-      deletedAt: null,
+      ...liveVendorWhere,
       category: { isActive: true, isLaunchEnabled: true },
     },
     select: { id: true, categoryId: true, businessName: true, packages: { where: { isActive: true, deletedAt: null }, select: { id: true } } },

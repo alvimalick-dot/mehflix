@@ -11,6 +11,9 @@ import {
   CompanyMemberRole,
   CompanyMemberStatus,
 } from "@prisma/client";
+
+/** Demo vendors only; real vendors get their commission from an admin. */
+const DEMO_COMMISSION_BPS = 1000;
 import { demoSeedAllowed } from "./demo-data";
 
 const prisma = new PrismaClient();
@@ -578,10 +581,18 @@ async function main(): Promise<void> {
         verificationStatus: VerificationStatus.approved,
         ratingAvg: v.ratingAvg,
         ratingCount: v.ratingCount,
+        commissionBps: DEMO_COMMISSION_BPS,
+        commissionSetAt: new Date(),
       },
     });
     vendors[v.slug] = vendor.id;
   }
+  // Demo vendors seeded before commissions existed get one, so they stay live.
+  // A commission an admin has already set is never overwritten.
+  await prisma.vendor.updateMany({
+    where: { slug: { in: vendorSeed.map((v) => v.slug) }, commissionBps: null },
+    data: { commissionBps: DEMO_COMMISSION_BPS, commissionSetAt: new Date() },
+  });
 
   // -------------------------------------------------------------------------
   // Packages (fixed ids for idempotency)

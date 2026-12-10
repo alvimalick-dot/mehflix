@@ -107,11 +107,22 @@ router.post("/categories/:categoryId/fields", validateParams(z.object({ category
   res.json(await svc.upsertCategoryField(req.auth!.userId, req.params.categoryId, req.body));
 }));
 
+// Commission: money, so super admins only (reviewers handle verification).
+router.put(
+  "/vendors/:vendorId/commission",
+  requireRole("super_admin"),
+  validateParams(vendorIdParam),
+  validateBody(z.object({ commissionBps: z.number().int().min(0).max(10_000) }).strict()),
+  asyncHandler(async (req, res) => {
+    res.json(await svc.setVendorCommission(req.auth!.userId, req.params.vendorId, req.body.commissionBps));
+  }),
+);
+
 router.get("/settings", asyncHandler(async (_req, res) => {
   res.json(await svc.getPlatformSettings());
 }));
 
-router.patch("/settings/:key", validateParams(z.object({ key: z.string() })), validateBody(z.object({ value: z.unknown() })), asyncHandler(async (req, res) => {
+router.patch("/settings/:key", requireRole("super_admin"), validateParams(z.object({ key: z.string() })), validateBody(z.object({ value: z.unknown() })), asyncHandler(async (req, res) => {
   res.json(await svc.updatePlatformSetting(req.auth!.userId, req.params.key, req.body.value));
 }));
 

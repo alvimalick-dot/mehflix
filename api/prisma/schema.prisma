@@ -504,31 +504,36 @@ model EventTypeChecklistItem {
 // ---------------------------------------------------------------------------
 
 model Vendor {
-  id                 String             @id @default(uuid()) @db.Uuid
-  ownerUserId        String             @db.Uuid
-  categoryId         String             @db.Uuid
-  subtypeId          String?            @db.Uuid
-  cityId             String             @db.Uuid
-  businessName       String
-  slug               String             @unique
-  description        String?
-  addressLine        String?
-  lat                Decimal?           @db.Decimal(9, 6)
-  lng                Decimal?           @db.Decimal(9, 6)
-  phone              String?
-  phoneVerifiedAt    DateTime?
-  cnicHash           String?
-  fields             Json?
-  trustTier          TrustTier          @default(listed)
-  verificationStatus VerificationStatus @default(draft)
-  suspendedAt        DateTime?
-  suspendedReason    String?
-  ratingAvg          Decimal            @default(0) @db.Decimal(3, 2)
-  ratingCount        Int                @default(0)
-  rankingScore       Decimal            @default(0) @db.Decimal(10, 4)
-  deletedAt          DateTime?
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
+  id                    String             @id @default(uuid()) @db.Uuid
+  ownerUserId           String             @db.Uuid
+  categoryId            String             @db.Uuid
+  subtypeId             String?            @db.Uuid
+  cityId                String             @db.Uuid
+  businessName          String
+  slug                  String             @unique
+  description           String?
+  addressLine           String?
+  lat                   Decimal?           @db.Decimal(9, 6)
+  lng                   Decimal?           @db.Decimal(9, 6)
+  phone                 String?
+  phoneVerifiedAt       DateTime?
+  cnicHash              String?
+  fields                Json?
+  trustTier             TrustTier          @default(listed)
+  verificationStatus    VerificationStatus @default(draft)
+  suspendedAt           DateTime?
+  suspendedReason       String?
+  ratingAvg             Decimal            @default(0) @db.Decimal(3, 2)
+  ratingCount           Int                @default(0)
+  rankingScore          Decimal            @default(0) @db.Decimal(10, 4)
+  /// Mehflix's commission on this vendor's bookings, in basis points (1250 = 12.5%).
+  /// Set by a super admin per vendor; a vendor without one is not live. Private.
+  commissionBps         Int?
+  commissionSetAt       DateTime?
+  commissionSetByUserId String?            @db.Uuid
+  deletedAt             DateTime?
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
 
   owner              User                 @relation("VendorOwner", fields: [ownerUserId], references: [id])
   category           VendorCategory       @relation(fields: [categoryId], references: [id])

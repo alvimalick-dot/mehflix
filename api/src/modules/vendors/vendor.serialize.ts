@@ -96,6 +96,9 @@ export function toPrivateVendor(v: VendorPrivate) {
     phoneVerifiedAt: v.phoneVerifiedAt,
     suspendedAt: v.suspendedAt,
     suspendedReason: v.suspendedReason,
+    // Only the owner and Mehflix admins get this serializer; customers never do.
+    commissionBps: v.commissionBps,
+    commissionSetAt: v.commissionSetAt,
     documents: v.documents.map((d) => ({
       id: d.id,
       kind: d.kind,
@@ -122,3 +125,14 @@ export function toPrivateVendor(v: VendorPrivate) {
     })),
   };
 }
+
+/**
+ * A vendor customers can see and plans can use: approved, not suspended or deleted,
+ * and with a commission set by Mehflix. Mirrors public.vendor_is_public() in the database.
+ */
+export const liveVendorWhere = {
+  verificationStatus: "approved",
+  suspendedAt: null,
+  deletedAt: null,
+  commissionBps: { not: null },
+} as const satisfies Prisma.VendorWhereInput;

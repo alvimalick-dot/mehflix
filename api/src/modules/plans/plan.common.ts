@@ -44,8 +44,10 @@ export async function setPlanStatus(
   });
 }
 
+export const ADVANCE_PERCENT_KEY = "protected_advance_percent";
+
 export async function bookingAmountPercent(): Promise<number> {
-  const setting = await prisma.platformSetting.findUnique({ where: { key: "protected_advance_percent" } });
+  const setting = await prisma.platformSetting.findUnique({ where: { key: ADVANCE_PERCENT_KEY } });
   const pct = typeof setting?.value === "number" ? setting.value : 20;
   return Math.min(100, Math.max(0, pct));
 }

@@ -70,6 +70,7 @@ before(async () => {
         slug: `e2e-vendor-${tag}`,
         verificationStatus: "approved",
         trustTier: "trusted",
+        commissionBps: 1000,
         fields: {},
       },
     });

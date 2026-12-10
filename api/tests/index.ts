@@ -16,3 +16,4 @@ import "./integration/rate-limits.db.test";
 import "./integration/api-auth.db.test";
 import "./unit/notifications-push.test";
 import "./integration/notifications.db.test";
+import "./integration/commission.db.test";

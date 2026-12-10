@@ -29,6 +29,18 @@ export type Verification = {
   /** The API vendor id and raw verification status (drives which actions are allowed). */
   vendorId?: string;
   stage?: "draft" | "submitted" | "under_review" | "approved" | "rejected" | "needs_more_info";
+  /** Mehflix's commission in basis points (1250 = 12.5%); null until a super admin sets it. */
+  commissionBps?: number | null;
+};
+
+/** An approved vendor and its commission, for the vendors & commission list. */
+export type VendorCommissionRow = {
+  vendorId: string;
+  vendor: string;
+  city: string;
+  category: string;
+  commissionBps: number | null;
+  suspended: boolean;
 };
 
 export type Account = {

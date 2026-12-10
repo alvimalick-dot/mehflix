@@ -132,7 +132,7 @@ before(async () => {
     prisma.vendor.create({
       data: {
         ownerUserId: owner.id, categoryId, cityId: city.id, businessName: name, slug: `${slug}-${tag}`,
-        verificationStatus: "approved", trustTier: "verified", phone: VENDOR_PHONE, addressLine: "House 12, Secret Street",
+        verificationStatus: "approved", trustTier: "verified", phone: VENDOR_PHONE, addressLine: "House 12, Secret Street", commissionBps: 1000,
         fields: { capacity: 500, privateNote: "owner only" },
       },
     });
@@ -146,6 +146,11 @@ before(async () => {
   ids.vendor2 = v2.id;
   ids.vendor3 = v3.id;
   ids.vendor4 = v4.id;
+  // Approved, but Mehflix hasn't set a commission: not live.
+  const v5 = await prisma.vendor.create({
+    data: { ownerUserId: owner.id, categoryId: venues.id, cityId: city.id, businessName: "No Commission Hall", slug: `mp-nocomm-${tag}`, verificationStatus: "approved", trustTier: "verified", fields: {} },
+  });
+  ids.vendor5 = v5.id;
 
   process.env.NODE_ENV = "test";
   const { createApp } = await import("../../src/app");
@@ -159,7 +164,7 @@ after(async () => {
   if (!enabled || !prisma) return;
   try {
     const users = [ids.customerA, ids.customerB, ids.owner, ids.coordinator].filter(Boolean) as string[];
-    const vendors = [ids.vendor1, ids.vendor2, ids.vendor3, ids.vendor4].filter(Boolean) as string[];
+    const vendors = [ids.vendor1, ids.vendor2, ids.vendor3, ids.vendor4, ids.vendor5].filter(Boolean) as string[];
     await prisma.platformReview.deleteMany({ where: { customerUserId: { in: users } } });
     await prisma.review.deleteMany({ where: { vendorId: { in: vendors } } });
     await prisma.booking.deleteMany({ where: { vendorId: { in: vendors } } });
@@ -206,6 +211,10 @@ describe("managed plans", { skip: !enabled ? reason : false }, () => {
   test("plans with unavailable vendors are rejected", async () => {
     await assert.rejects(
       planSvc.submitPlan(ids.customerA!, ["customer"], draft({ items: [{ vendorId: ids.vendor4!, sessionKey: "d1" }] })),
+      /no longer available/,
+    );
+    await assert.rejects(
+      planSvc.submitPlan(ids.customerA!, ["customer"], draft({ items: [{ vendorId: ids.vendor5!, sessionKey: "d1" }] })),
       /no longer available/,
     );
   });

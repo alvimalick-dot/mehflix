@@ -38,6 +38,8 @@ export type VendorProfile = {
   city: { id: string; slug: string; name: string };
   fields: Record<string, unknown>;
   verificationStatus: string;
+  /** Mehflix's commission on this vendor's bookings (basis points); null until Mehflix sets it. */
+  commissionBps: number | null;
   packages: Array<{
     id: string;
     name: string;
@@ -134,6 +136,7 @@ export async function getVendorProfile(): Promise<VendorProfile> {
     id: profile.id,
     businessName: profile.businessName,
     description: profile.description,
+    commissionBps: typeof profile.commissionBps === "number" ? profile.commissionBps : null,
     category: { id: profile.category.id, slug: profile.category.slug, name: profile.category.name },
     city: { id: profile.city.id, slug: profile.city.slug, name: profile.city.name },
     fields: {

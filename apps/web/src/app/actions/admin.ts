@@ -293,3 +293,26 @@ export async function saveCategoryField(_prev: AdminActionState, form: FormData)
   revalidateCatalog();
   return { done: true, info: `Saved “${label}” (${typeLabel.toLowerCase()}). It appears on vendor listings now.` };
 }
+
+/* ------------------------------------------------------------------ */
+/* Vendor commission (super admin)                                     */
+/* ------------------------------------------------------------------ */
+
+/** Set one vendor's commission. The form sends a percent ("12.5"); the API stores basis points. */
+export async function setVendorCommission(_prev: AdminActionState, form: FormData): Promise<AdminActionState> {
+  const vendorId = field(form, "vendorId");
+  if (!UUID.test(vendorId)) return { error: "This vendor isn't in the live directory." };
+  const raw = field(form, "percent");
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(raw)) return { error: "Enter the commission as a percentage, for example 10 or 12.5." };
+  const commissionBps = Math.round(Number(raw) * 100);
+  if (commissionBps > 10_000) return { error: "A commission can't be more than 100%." };
+  try {
+    await api(`/api/admin/vendors/${vendorId}/commission`, { method: "PUT", auth: "required", body: { commissionBps } });
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 422) return { error: err.message };
+    return { error: explain(err, true) };
+  }
+  revalidatePath("/admin/vendors");
+  revalidatePath(`/admin/verification/${vendorId}`);
+  return { done: true, info: `Commission set to ${raw}%. It applies to proposals sent from now on.` };
+}

@@ -19,6 +19,7 @@ import {
   vendorPrivateInclude,
   toPublicVendor,
   toPrivateVendor,
+  liveVendorWhere,
 } from "./vendor.serialize";
 
 function makeSlug(name: string): string {
@@ -75,7 +76,7 @@ export async function createVendor(userId: string, input: VendorDraftInput) {
 export async function getVendorBySlug(slug: string) {
   const vendor = await prisma.vendor.findUnique({ where: { slug }, include: vendorPublicInclude });
   if (!vendor || vendor.deletedAt) throw new NotFoundError("Vendor not found.");
-  if (vendor.verificationStatus !== "approved" || vendor.suspendedAt) throw new NotFoundError("Vendor not found.");
+  if (vendor.verificationStatus !== "approved" || vendor.suspendedAt || vendor.commissionBps === null) throw new NotFoundError("Vendor not found.");
   return toPublicVendor(vendor);
 }
 
@@ -279,9 +280,7 @@ export async function listVendors(query: {
   }
 
   const where: Prisma.VendorWhereInput = {
-    verificationStatus: "approved" as const,
-    suspendedAt: null,
-    deletedAt: null,
+    ...liveVendorWhere,
     // Only launched categories and cities are visible to customers.
     category: { isActive: true, isLaunchEnabled: true, ...(categorySlugs && { slug: { in: categorySlugs } }) },
     city: { isActive: true, isLaunchEnabled: true, ...(query.city && { slug: query.city }) },

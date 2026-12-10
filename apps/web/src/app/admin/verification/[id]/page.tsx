@@ -2,6 +2,8 @@ import { notFound } from "next/navigation";
 import { PageHeader } from "@/components/ui";
 import { LoadError } from "@/components/ui/load-error";
 import { VerificationReview } from "@/components/admin/verification-review";
+import { CommissionForm } from "@/components/admin/commission-form";
+import { getVerifiedSessionUser } from "@/lib/api/session";
 import { cannedReasons } from "@/lib/admin-ui";
 import { getVerification, isUuid } from "@/lib/api/admin";
 import { ApiError } from "@/lib/api/client";
@@ -38,6 +40,8 @@ export default async function VerificationReviewPage({ params }: { params: Promi
   }
   const v = loaded.data;
   if (!v) notFound();
+  const user = await getVerifiedSessionUser();
+  const superAdmin = !!user?.roles.includes("super_admin");
 
   return (
     <div>
@@ -53,6 +57,11 @@ export default async function VerificationReviewPage({ params }: { params: Promi
       />
       {/* key: remount after a review action so the form reflects the new status */}
       <VerificationReview key={`${v.id}:${v.stage ?? ""}`} v={v} reasons={cannedReasons} />
+      {superAdmin && v.vendorId && (
+        <div className="mt-6 max-w-xl">
+          <CommissionForm key={`${v.vendorId}:${v.commissionBps ?? "none"}`} vendorId={v.vendorId} vendor={v.vendor} commissionBps={v.commissionBps ?? null} />
+        </div>
+      )}
     </div>
   );
 }

@@ -29,7 +29,16 @@ export default async function PartnerDashboard() {
             <StatCard inverted label="New Mehflix requests" value={result.data.newRequests} />
             <StatCard label="Upcoming bookings" value={result.data.upcomingBookings} />
             <StatCard label="Verification" value={result.data.profile.verificationStatus.replaceAll("_", " ")} />
+            <StatCard
+              label="Mehflix commission"
+              value={result.data.profile.commissionBps === null ? "Not set yet" : `${result.data.profile.commissionBps / 100}%`}
+            />
           </div>
+          {result.data.profile.verificationStatus === "approved" && result.data.profile.commissionBps === null && (
+            <p role="status" className="mt-4 border-l-[3px] border-warning bg-white px-3 py-2.5 text-sm">
+              You're approved. The Mehflix team will agree your commission with you; customers will see your listing once it's set.
+            </p>
+          )}
           <div className="mt-5 grid items-start gap-5 lg:grid-cols-2">
             <section className="border border-line bg-white p-4">
               <h2 className="font-bold">Next event</h2>

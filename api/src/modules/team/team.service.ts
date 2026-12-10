@@ -7,6 +7,7 @@ import { setStaffRole } from "../admin/admin.service";
 import { Prisma } from "@prisma/client";
 import type { PlanStatus } from "@prisma/client";
 import { prisma } from "../../config/prisma";
+import { liveVendorWhere } from "../vendors/vendor.serialize";
 import { BadRequestError, NotFoundError, UnprocessableError } from "../../lib/errors";
 import { notify } from "../../lib/notify";
 import { audit } from "../../lib/audit";
@@ -246,7 +247,7 @@ export async function addItem(actorId: string, planId: string, input: {
   const plan = await load(planId);
   if (["booked", "completed", "cancelled"].includes(plan.status)) throw new UnprocessableError("This plan can't be changed now.");
   const vendor = await prisma.vendor.findFirst({
-    where: { id: input.vendorId, verificationStatus: "approved", suspendedAt: null, deletedAt: null },
+    where: { id: input.vendorId, ...liveVendorWhere },
     select: { id: true, categoryId: true, packages: { where: { isActive: true, deletedAt: null }, select: { id: true } } },
   });
   if (!vendor) throw new BadRequestError("That vendor isn't available.");

@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/prisma";
+import { liveVendorWhere } from "../vendors/vendor.serialize";
 import { canTransition, BOOKING_TRANSITIONS } from "@mehflix/shared";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnprocessableError } from "../../lib/errors";
 import { notify } from "../../lib/notify";
@@ -260,7 +261,7 @@ export async function createQuoteRequest(userId: string, input: {
   if (session.event.customerUserId !== userId) throw new ForbiddenError();
 
   const vendors = await prisma.vendor.findMany({
-    where: { id: { in: input.vendorIds }, verificationStatus: "approved", suspendedAt: null, deletedAt: null },
+    where: { id: { in: input.vendorIds }, ...liveVendorWhere },
     select: { id: true, ownerUserId: true },
   });
   if (vendors.length !== input.vendorIds.length) {

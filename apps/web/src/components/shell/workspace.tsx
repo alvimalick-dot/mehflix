@@ -51,6 +51,7 @@ const NAV: Record<WorkspaceRole, { title: string; footer: string; items: NavItem
     items: [
       { label: "Dashboard", href: "/admin", icon: "⌂" },
       { label: "Verification", href: "/admin/verification", icon: "▧" },
+      { label: "Vendors & commission", href: "/admin/vendors", icon: "%" },
       { label: "People & companies", href: "/admin/people", icon: "▤" },
       { label: "Bookings & disputes", href: "/admin/bookings", icon: "▦" },
       { label: "Reviews", href: "/admin/reviews", icon: "▣" },

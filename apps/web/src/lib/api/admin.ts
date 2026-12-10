@@ -4,7 +4,7 @@
  * so the screens don't change when the API does. Every read here needs a reviewer or super_admin session.
  */
 import type { Tier } from "@/components/ui";
-import type { Account, Dispute, FlaggedReview, Verification, VerificationDoc, VerificationStatus } from "@/lib/types/admin";
+import type { Account, Dispute, FlaggedReview, Verification, VerificationDoc, VerificationStatus, VendorCommissionRow } from "@/lib/types/admin";
 import { api, ApiError } from "./client";
 import { listOf, pick, rupees } from "./load";
 
@@ -143,6 +143,7 @@ export function toVerification(v: Obj): Verification {
     status: STAGE_LABEL[stage] ?? (humanize(stage) as VerificationStatus),
     submittedBy: str(pick(v, "owner.profile.displayName", "owner.displayName", "owner.email"), "the vendor"),
     currentTier: TIERS.includes(tier) ? tier : "listed",
+    commissionBps: commissionOf(v),
     docs: docs.length
       ? docs
       : [{ kind: "No documents", title: name, lines: ["This vendor hasn't uploaded verification documents yet."] }],
@@ -165,6 +166,33 @@ export async function getVerificationQueue(): Promise<Paged<Verification>> {
 
 export async function getVerification(vendorId: string): Promise<Verification> {
   return toVerification(await api<Obj>(`/api/admin/vendors/${encodeURIComponent(vendorId)}`, { auth: "required" }));
+}
+
+function commissionOf(v: Obj): number | null {
+  const bps = pick(v, "commissionBps");
+  return typeof bps === "number" && Number.isInteger(bps) ? bps : null;
+}
+
+/** All approved vendors with their commission; vendors without one are not live. */
+export async function getVendorCommissions(): Promise<VendorCommissionRow[]> {
+  const rows: VendorCommissionRow[] = [];
+  for (let page = 1; page <= 20; page++) {
+    const r = await getVendorsByStatus("approved", page, MAX_PAGE);
+    for (const v of r.items) {
+      const id = str(pick(v, "id"));
+      if (!id) continue;
+      rows.push({
+        vendorId: id,
+        vendor: str(pick(v, "businessName"), "Unnamed vendor"),
+        city: str(pick(v, "city.name"), "—"),
+        category: str(pick(v, "category.name"), "—"),
+        commissionBps: commissionOf(v),
+        suspended: !!pick(v, "suspendedAt"),
+      });
+    }
+    if (page * MAX_PAGE >= r.total || r.items.length === 0) break;
+  }
+  return rows;
 }
 
 /** Vendors by verification status (used for dashboard totals). */

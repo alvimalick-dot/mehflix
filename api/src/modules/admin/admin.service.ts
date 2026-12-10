@@ -7,6 +7,7 @@ import { notify } from "../../lib/notify";
 import { audit } from "../../lib/audit";
 import { vendorPrivateInclude, toPrivateVendor } from "../vendors/vendor.serialize";
 import { recomputeVendorRanking } from "../vendors/ranking.service";
+import { ADVANCE_PERCENT_KEY, bookingAmountPercent } from "../plans/plan.common";
 
 export async function listVendorQueue(query: {
   status?: string; q?: string; page: number; pageSize: number;
@@ -218,7 +219,42 @@ export async function getPlatformSettings() {
   return prisma.platformSetting.findMany({ orderBy: { key: "asc" } });
 }
 
+/**
+ * Set one vendor's commission (basis points). Mehflix takes it out of the advance, so it
+ * can never be more than the advance percent. Applies to proposals sent from now on.
+ */
+export async function setVendorCommission(actorUserId: string, vendorId: string, commissionBps: number) {
+  const vendor = await prisma.vendor.findUnique({ where: { id: vendorId }, select: { id: true, deletedAt: true, commissionBps: true } });
+  if (!vendor || vendor.deletedAt) throw new NotFoundError("Vendor not found.");
+  const pct = await bookingAmountPercent();
+  if (commissionBps > Math.round(pct * 100)) {
+    throw new UnprocessableError(`Commission can't be more than the ${pct}% advance, because Mehflix takes it out of the advance.`);
+  }
+  const updated = await prisma.vendor.update({
+    where: { id: vendorId },
+    data: { commissionBps, commissionSetAt: new Date(), commissionSetByUserId: actorUserId },
+    include: vendorPrivateInclude,
+  });
+  await audit(actorUserId, "vendor.commission", "vendor", vendorId, { from: vendor.commissionBps, to: commissionBps });
+  return toPrivateVendor(updated);
+}
+
 export async function updatePlatformSetting(actorUserId: string, key: string, value: unknown) {
+  if (key === ADVANCE_PERCENT_KEY) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > 100) {
+      throw new BadRequestError("The advance must be a percentage above 0 and at most 100.");
+    }
+    const above = await prisma.vendor.findMany({
+      where: { deletedAt: null, commissionBps: { gt: Math.round(value * 100) } },
+      select: { businessName: true },
+      orderBy: { commissionBps: "desc" },
+      take: 6,
+    });
+    if (above.length > 0) {
+      const names = above.slice(0, 5).map((v) => v.businessName).join(", ");
+      throw new UnprocessableError(`Lower these vendors' commission first, it would be above a ${value}% advance: ${names}${above.length > 5 ? " and more" : ""}.`);
+    }
+  }
   const setting = await prisma.platformSetting.upsert({
     where: { key },
     update: { value: value as never, updatedByUserId: actorUserId },
