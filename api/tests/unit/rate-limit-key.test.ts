@@ -1,7 +1,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import type { Request } from "express";
-import { clientIp, rateLimitKey } from "../../src/middleware/rateLimit";
+import { API_LIMIT_DIRECT, API_LIMIT_WEBSITE, apiLimitFor, clientIp, rateLimitKey } from "../../src/middleware/rateLimit";
 
 const KEY = "k".repeat(40);
 
@@ -19,6 +19,13 @@ describe("rate limit keys", () => {
     assert.equal(clientIp(req({ "X-Mehflix-Proxy-Key": KEY, "X-Mehflix-Client-Ip": "203.0.113.9" }), undefined), "10.0.0.1");
     // Not an IP address: ignored.
     assert.equal(clientIp(req({ "X-Mehflix-Proxy-Key": KEY, "X-Mehflix-Client-Ip": "evil; rm -rf" }), KEY), "10.0.0.1");
+  });
+
+  test("only calls proven to come from the website get the larger per-user budget", () => {
+    assert.equal(apiLimitFor(req({ "X-Mehflix-Proxy-Key": KEY }), KEY), API_LIMIT_WEBSITE);
+    assert.equal(apiLimitFor(req({ "X-Mehflix-Proxy-Key": "wrong".repeat(8) }), KEY), API_LIMIT_DIRECT);
+    assert.equal(apiLimitFor(req({}), KEY), API_LIMIT_DIRECT);
+    assert.equal(apiLimitFor(req({ "X-Mehflix-Proxy-Key": KEY }), undefined), API_LIMIT_DIRECT);
   });
 
   test("signed-in callers get a bucket per token, others per IP", () => {

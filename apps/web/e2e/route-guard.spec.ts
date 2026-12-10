@@ -96,7 +96,8 @@ test("sign-out and browser Back do not restore workspace content", async ({ brow
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/sign-in$/);
   await page.goBack();
-  await expect(page).toHaveURL(/\/sign-in$|\/host/);
+  // Back either shows the sign-in page or re-runs the guard (sign-in?next=...).
+  await expect(page).toHaveURL(/\/sign-in(\?|$)|\/host/);
   await expect(page.getByRole("navigation", { name: "Host workspace" })).toHaveCount(0);
   await context.close();
 });

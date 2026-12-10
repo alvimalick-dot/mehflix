@@ -46,6 +46,14 @@ export async function proxy(request: NextRequest) {
   return response;
 }
 
+/** Same proof as lib/api/client.ts: the call is from this website, on behalf of this visitor. */
+function websiteHeaders(request: NextRequest): Record<string, string> {
+  const key = process.env.MEHFLIX_PROXY_KEY;
+  if (!key) return {};
+  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || request.headers.get("x-real-ip")?.trim();
+  return ip ? { "X-Mehflix-Proxy-Key": key, "X-Mehflix-Client-Ip": ip } : { "X-Mehflix-Proxy-Key": key };
+}
+
 /** Returns a redirect/503 when the visitor may not open a workspace page, otherwise null. */
 async function guardWorkspace(request: NextRequest): Promise<NextResponse | null> {
   const { pathname, search } = request.nextUrl;
@@ -60,7 +68,7 @@ async function guardWorkspace(request: NextRequest): Promise<NextResponse | null
   let response: Response;
   try {
     response = await fetch(`${API_URL}/api/auth/me`, {
-      headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+      headers: { Accept: "application/json", Authorization: `Bearer ${token}`, ...websiteHeaders(request) },
       cache: "no-store",
       signal: AbortSignal.timeout(5000),
     });

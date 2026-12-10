@@ -74,9 +74,20 @@ export const uploadLimiter = rateLimit({
   message: { error: "Upload limit reached, please try again later." },
 });
 
+/**
+ * Per-minute budget. Every page the website renders checks the session (/auth/me) and
+ * loads its data with the visitor's token, so one fast-clicking user spends several
+ * calls per click; the website gets a larger budget per user than a direct caller.
+ */
+export const API_LIMIT_DIRECT = 120;
+export const API_LIMIT_WEBSITE = 600;
+export function apiLimitFor(req: Request, proxyKey: string | undefined = env.WEB_PROXY_KEY): number {
+  return fromWebsite(req, proxyKey) ? API_LIMIT_WEBSITE : API_LIMIT_DIRECT;
+}
+
 export const apiLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 120,
+  limit: (req) => apiLimitFor(req),
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: rateLimitKey,
