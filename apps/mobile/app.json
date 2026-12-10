@@ -33,7 +33,8 @@
           "resizeMode": "contain",
           "backgroundColor": "#0e1b2c"
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker"
     ],
     "experiments": {
       "typedRoutes": true

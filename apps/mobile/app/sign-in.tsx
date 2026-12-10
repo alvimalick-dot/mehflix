@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { apiLoginSchema, apiRegisterSchema } from "@mehflix/shared";
 
 import { useAuth } from "@/src/auth";
@@ -9,6 +9,7 @@ import { colors } from "@/src/theme";
 
 export default function SignInScreen() {
   const { login, register } = useAuth();
+  const { next } = useLocalSearchParams<{ next?: string }>();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -38,7 +39,8 @@ export default function SignInScreen() {
     setBusy(true);
     try {
       await action();
-      router.replace("/(tabs)/account");
+      if (next === "send-plan") router.replace({ pathname: "/(tabs)/plan", params: { confirm: "1" } });
+      else router.replace("/(tabs)/account");
     } catch (err) {
       setError(err instanceof MobileApiError ? err.message : "Sign-in failed.");
     } finally {

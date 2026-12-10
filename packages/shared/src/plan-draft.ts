@@ -6,6 +6,13 @@ const guestItemSchema = z.object({
   vendorId: uuidSchema,
   slug: z.string().min(1).max(120),
   vendorName: z.string().max(160).optional(),
+  categorySlug: z.string().max(80).optional(),
+  priceDisplay: z.object({
+    mode: z.enum(["starting_from", "range", "on_request", "fixed"]),
+    from: z.string().nullable(),
+    to: z.string().nullable(),
+    unit: z.string().nullable(),
+  }).optional(),
   packageId: uuidSchema.optional(),
   sessionKey: z.string().max(24).optional(),
   notes: z.string().max(300).optional(),
