@@ -26,7 +26,7 @@ import { api, ApiError } from "./client";
 import { callTime, dateRange, dayLabel, isUuid, isoDay, longDate, messageTime, relativeTime, shortDate } from "./host-format";
 import { listOf, loadOrError, pick, rupees, type LoadResult } from "./load";
 import { getVendor, searchVendors } from "./marketplace";
-import { getSessionUser } from "./session";
+import { getVerifiedSessionUser } from "./session";
 
 type Obj = Record<string, unknown>;
 
@@ -280,7 +280,7 @@ function toEventView(e: Obj, bookings: Obj[], qrs: Obj[], shortlists: Obj[][] = 
 }
 
 async function ownerName() {
-  return (await getSessionUser())?.displayName || "You";
+  return (await getVerifiedSessionUser())?.displayName || "You";
 }
 
 /** All events with run-sheet status, next event first (undated drafts last). */

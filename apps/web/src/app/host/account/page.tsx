@@ -2,12 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/ui";
-import { getSessionUser } from "@/lib/api/session";
+import { getVerifiedSessionUser } from "@/lib/api/session";
 
 export const metadata: Metadata = { title: "Your account · MEHFLIX" };
 
 export default async function AccountPage() {
-  const user = await getSessionUser();
+  const user = await getVerifiedSessionUser();
   if (!user) redirect("/sign-in?next=%2Fhost%2Faccount");
   const contact = [user.email, user.phone].filter(Boolean).join(" · ");
   const rows: { title: string; body: React.ReactNode; href: string }[] = [

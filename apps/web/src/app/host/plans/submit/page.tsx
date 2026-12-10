@@ -4,14 +4,14 @@ import { ActionForm } from "@/components/plan/action-form";
 import { ButtonLink, Card, EmptyState, KeyValue, PageHeader } from "@/components/ui";
 import { loadOrError } from "@/lib/api/load";
 import { getCities, getEventTypes, getVendor } from "@/lib/api/marketplace";
-import { getSessionUser } from "@/lib/api/session";
+import { getVerifiedSessionUser } from "@/lib/api/session";
 import { missingForSubmit, readPlan } from "@/lib/plan-draft";
 
 export const metadata: Metadata = { title: "Send your plan · MEHFLIX" };
 
 /** After sign-in: “Send this plan to Mehflix?” The guest plan is only cleared once the API has it. */
 export default async function SubmitPlanPage() {
-  const [plan, user] = await Promise.all([readPlan(), getSessionUser()]);
+  const [plan, user] = await Promise.all([readPlan(), getVerifiedSessionUser()]);
   const missing = missingForSubmit(plan);
 
   if (!plan || plan.items.length === 0) {

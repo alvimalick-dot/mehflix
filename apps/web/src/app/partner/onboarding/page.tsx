@@ -2,7 +2,7 @@ import { PageHeader } from "@/components/ui";
 import { LoadError } from "@/components/partner/load-error";
 import { OnboardingForm, type OnboardingDefaults } from "@/components/partner/onboarding-form";
 import type { DocSlotId } from "@/components/partner/documents";
-import { getSessionUser } from "@/lib/api/session";
+import { getVerifiedSessionUser } from "@/lib/api/session";
 import { getVendorSetupOptions, loadOrError } from "@/lib/api/vendor-portal";
 
 export const metadata = { title: "List your business · Partner workspace · MEHFLIX" };
@@ -32,7 +32,7 @@ function defaultsFor(p: Awaited<ReturnType<typeof getVendorSetupOptions>>["profi
 export default async function OnboardingPage({ searchParams }: { searchParams: Promise<{ step?: string }> }) {
   const { step } = await searchParams;
   const n = Math.min(3, Math.max(1, Number(step) || 1));
-  const [result, user] = await Promise.all([loadOrError(getVendorSetupOptions), getSessionUser()]);
+  const [result, user] = await Promise.all([loadOrError(getVendorSetupOptions), getVerifiedSessionUser()]);
   if (!result.ok) {
     return (
       <>

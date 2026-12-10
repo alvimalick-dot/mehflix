@@ -5,12 +5,12 @@ import { Card, EmptyState, Field, Input, PageHeader } from "@/components/ui";
 import { LoadError } from "@/components/ui/load-error";
 import { loadOrError } from "@/lib/api/load";
 import { getTeamMembers } from "@/lib/api/plans";
-import { getSessionUser } from "@/lib/api/session";
+import { getVerifiedSessionUser } from "@/lib/api/session";
 
 export const metadata: Metadata = { title: "Team members · Mehflix team" };
 
 export default async function TeamMembersPage() {
-  const [loaded, user] = await Promise.all([loadOrError(getTeamMembers, { signInNext: "/team/members" }), getSessionUser()]);
+  const [loaded, user] = await Promise.all([loadOrError(getTeamMembers, { signInNext: "/team/members" }), getVerifiedSessionUser()]);
   const isAdmin = Boolean(user?.roles.includes("super_admin"));
 
   return (

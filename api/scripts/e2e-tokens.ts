@@ -34,6 +34,13 @@ async function main() {
     });
     out[key] = { token, user: { id: user.id, email: a.email, phone: user.phone, displayName: a.name, roles: [a.role] } };
   }
+  // A correctly signed, expired token lets route-guard tests distinguish expiry
+  // handling from a malformed token or bad signature.
+  out.expiredToken = jwt.sign(
+    { sub: ACCOUNTS.customer.authUserId, email: ACCOUNTS.customer.email, role: "authenticated", aud: "authenticated" },
+    process.env.SUPABASE_JWT_SECRET!,
+    { algorithm: "HS256", expiresIn: "-1s" },
+  );
   process.stdout.write(JSON.stringify(out));
   await prisma.$disconnect();
 }

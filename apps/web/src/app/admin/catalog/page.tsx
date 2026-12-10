@@ -3,7 +3,7 @@ import { LoadError } from "@/components/ui/load-error";
 import { CatalogList, CustomFieldForm, liveFieldTypes } from "@/components/admin/catalog-manager";
 import { getCatalog, type Catalog } from "@/lib/api/admin";
 import { loadOrError } from "@/lib/api/load";
-import { getSessionUser } from "@/lib/api/session";
+import { getVerifiedSessionUser } from "@/lib/api/session";
 
 export const metadata = { title: "Marketplace catalog · MEHFLIX admin" };
 
@@ -20,7 +20,7 @@ function toItems(c: Catalog) {
 export default async function CatalogPage() {
   const [loaded, user] = await Promise.all([
     loadOrError(getCatalog, { signInNext: "/admin/catalog" }),
-    getSessionUser(),
+    getVerifiedSessionUser(),
   ]);
   if (!loaded.ok) {
     return (
