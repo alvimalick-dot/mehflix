@@ -26,9 +26,13 @@ import vendorRequestRoutes from "./modules/vendor-requests/vendor-request.routes
 
 export function createApp(): Express {
   const app = express();
+  // Railway (one proxy hop) sets X-Forwarded-For; without this every caller looks like the proxy.
+  app.set("trust proxy", env.TRUST_PROXY ?? (env.NODE_ENV === "production" ? 1 : 0));
 
   app.use(helmet());
-  app.use(cors({ origin: corsOrigins.length ? corsOrigins : true, credentials: true }));
+  // Only the listed website origins may call the API from a browser. "Any origin" is a
+  // development convenience and never applies in production (env.ts refuses to start).
+  app.use(cors({ origin: corsOrigins.length || env.NODE_ENV === "production" ? corsOrigins : true, credentials: true }));
   app.use(express.json({ limit: "1mb" }));
 
   if (env.NODE_ENV !== "test") {
@@ -41,7 +45,9 @@ export function createApp(): Express {
     res.json({ status: "ok", time: new Date().toISOString() });
   });
 
-  app.use("/api/auth", authLimiter, authRoutes);
+  // The strict limit guards password, sign-up and OTP attempts. Reading your own account
+  // (GET /api/auth/me, called on every workspace page) only has the general limit.
+  app.use("/api/auth", (req, res, next) => (req.method === "GET" ? next() : authLimiter(req, res, next)), authRoutes);
   app.use("/api/vendors", vendorRoutes);
   app.use("/api/vendor", vendorRequestRoutes);
   app.use("/api/events", eventRoutes);

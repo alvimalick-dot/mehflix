@@ -4,7 +4,7 @@
  * Only import this from server components, route handlers and server actions:
  * it reads the session cookie, and the access token never reaches the browser.
  */
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { SESSION_COOKIE } from "./session-constants";
 import { API_URL } from "./config";
 
@@ -49,6 +49,19 @@ export async function getAccessToken(): Promise<string | undefined> {
   return jar.get(SESSION_COOKIE)?.value || undefined;
 }
 
+/** The visitor's IP for the API's rate limits, sent only when MEHFLIX_PROXY_KEY is set. */
+async function visitorHeaders(): Promise<Record<string, string>> {
+  const key = process.env.MEHFLIX_PROXY_KEY;
+  if (!key) return {};
+  try {
+    const h = await headers();
+    const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip")?.trim();
+    return ip ? { "X-Mehflix-Proxy-Key": key, "X-Mehflix-Client-Ip": ip } : {};
+  } catch {
+    return {}; // Outside a request (build time): nothing to forward.
+  }
+}
+
 export async function api<T>(path: string, req: ApiRequest = {}): Promise<T> {
   const { method = "GET", query, body, auth = "optional", revalidate } = req;
 
@@ -68,6 +81,12 @@ export async function api<T>(path: string, req: ApiRequest = {}): Promise<T> {
     else if (auth === "required") throw new ApiError(401, "Sign in to continue.");
   }
 
+  const cached = revalidate !== undefined && method === "GET" && !headers.Authorization;
+  // Every visitor reaches the API through this server, so tell the API who the visitor
+  // is; it trusts this only with the shared key. Cached public reads skip it so the
+  // cache stays shared.
+  if (!cached) Object.assign(headers, await visitorHeaders());
+
   let res: Response;
   try {
     res = await fetch(url, {
@@ -75,9 +94,7 @@ export async function api<T>(path: string, req: ApiRequest = {}): Promise<T> {
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(TIMEOUT_MS),
-      ...(revalidate !== undefined && method === "GET" && !headers.Authorization
-        ? { next: { revalidate } }
-        : { cache: "no-store" as const }),
+      ...(cached ? { next: { revalidate } } : { cache: "no-store" as const }),
     });
   } catch (err) {
     const reason = err instanceof Error && err.name === "TimeoutError" ? "timed out" : "is unreachable";

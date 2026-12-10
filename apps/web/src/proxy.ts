@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { API_URL } from "@/lib/api/config";
 import { SESSION_COOKIE, type SessionUser } from "@/lib/api/session-constants";
+import { buildCsp } from "@/lib/security-headers";
 
 /**
  * Protect workspace routes using the API's verified account roles before rendering a page.
@@ -27,10 +28,29 @@ function signIn(request: NextRequest, pathname: string, search: string, reason?:
   return NextResponse.redirect(url);
 }
 
+/**
+ * Every page gets a per-request nonce Content-Security-Policy; workspace pages are
+ * also checked against the API before they render.
+ */
 export async function proxy(request: NextRequest) {
+  const denied = await guardWorkspace(request);
+  if (denied) return denied;
+
+  const nonce = btoa(crypto.randomUUID());
+  const csp = buildCsp(nonce, process.env.NODE_ENV !== "production");
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("Content-Security-Policy", csp);
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set("Content-Security-Policy", csp);
+  return response;
+}
+
+/** Returns a redirect/503 when the visitor may not open a workspace page, otherwise null. */
+async function guardWorkspace(request: NextRequest): Promise<NextResponse | null> {
   const { pathname, search } = request.nextUrl;
   const area = Object.keys(AREA_ROLES).find((a) => pathname === a || pathname.startsWith(`${a}/`));
-  if (!area) return NextResponse.next();
+  if (!area) return null;
 
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   if (!token) return signIn(request, pathname, search);
@@ -71,16 +91,17 @@ export async function proxy(request: NextRequest) {
 
   // Vendor onboarding is intentionally available to any authenticated account.
   if (pathname === "/partner/onboarding") {
-    return roles.length ? NextResponse.next() : signIn(request, pathname, search);
+    return roles.length ? null : signIn(request, pathname, search);
   }
 
   if (!roles.some((role) => AREA_ROLES[area]!.includes(role))) {
     return signIn(request, pathname, search, "role");
   }
 
-  return NextResponse.next();
+  return null;
 }
 
 export const config = {
-  matcher: ["/host/:path*", "/partner/:path*", "/admin/:path*", "/team/:path*"],
+  // All pages (for the CSP) except API routes, build assets and plain static files.
+  matcher: ["/((?!api/|_next/static|_next/image|favicon.ico|.*\.(?:svg|png|jpg|jpeg|webp|gif|ico|txt|xml|webmanifest)$).*)"],
 };
