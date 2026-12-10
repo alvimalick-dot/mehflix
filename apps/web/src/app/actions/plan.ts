@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { api, ApiError, describeApiError } from "@/lib/api/client";
 import { getEventTypes } from "@/lib/api/marketplace";
-import { getSessionUser } from "@/lib/api/session";
+import { getVerifiedSessionUser } from "@/lib/api/session";
 import { emptyPlan, missingForSubmit, PlanFullError, readPlan, toSubmitBody, writePlan, clearPlan, type GuestPlan } from "@/lib/plan-draft";
 
 export type FormState = { ok?: boolean; error?: string; info?: string };
@@ -160,7 +160,7 @@ export async function saveEventDetails(_prev: FormState, form: FormData): Promis
 /* ------------------------------------------------------------------ */
 
 export async function sendPlan(_prev: FormState, _form: FormData): Promise<FormState> {
-  const user = await getSessionUser();
+  const user = await getVerifiedSessionUser();
   if (!user) redirect(`/sign-in?next=${encodeURIComponent("/host/plans/submit")}`);
   if (!user.roles.includes("customer")) {
     return { error: "This account is set up for supplying events. Sign in with a personal account to send a plan." };

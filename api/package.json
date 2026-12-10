@@ -16,7 +16,9 @@
     "db:migrate": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
-    "e2e:tokens": "tsx scripts/e2e-tokens.ts"
+    "e2e:tokens": "tsx scripts/e2e-tokens.ts",
+    "demo:remove": "tsx scripts/remove-demo-data.ts",
+    "make-admin": "tsx scripts/make-admin.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

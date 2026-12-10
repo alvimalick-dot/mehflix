@@ -72,7 +72,7 @@ export function WorkspaceShell({
   children,
 }: {
   role: WorkspaceRole;
-  /** Signed-in user (the proxy keeps signed-out visitors out of workspaces). */
+  /** Canonical user loaded from the API in the server-side workspace layout. */
   user?: SessionUser | null;
   children: React.ReactNode;
 }) {

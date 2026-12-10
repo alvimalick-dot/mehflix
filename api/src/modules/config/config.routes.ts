@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { asyncHandler } from "../../lib/asyncHandler";
 import { prisma } from "../../config/prisma";
+import { paymentMode } from "../../lib/payments/provider";
 import { bookingAmountPercent, planRefundRules } from "../plans/plan.common";
 import { listPlans as listSubscriptionPlans } from "../subscriptions/subscription.service";
 
@@ -42,9 +43,13 @@ router.get("/refund-rules", asyncHandler(async (_req, res) => {
   res.json(await planRefundRules());
 }));
 
-/** Booking amount % (shown on the proposal and checkout). */
+/**
+ * Booking amount % (shown on the proposal and checkout), and whether checkout can
+ * take a payment online. `testPayments` means no real money moves.
+ */
 router.get("/booking-amount", asyncHandler(async (_req, res) => {
-  res.json({ percent: await bookingAmountPercent() });
+  const { onlinePayments, testPayments } = paymentMode();
+  res.json({ percent: await bookingAmountPercent(), onlinePayments, testPayments });
 }));
 
 export default router;

@@ -6,7 +6,7 @@
  */
 import { revalidatePath } from "next/cache";
 import { api, ApiError, describeApiError } from "@/lib/api/client";
-import { getSessionUser } from "@/lib/api/session";
+import { getVerifiedSessionUser } from "@/lib/api/session";
 
 export type AdminActionState = { error?: string; info?: string; done?: boolean };
 
@@ -123,7 +123,7 @@ function revalidateDisputes(ids: string[]) {
 }
 
 export async function assignDisputesToMe(ids: string[]): Promise<AdminActionState> {
-  const me = await getSessionUser();
+  const me = await getVerifiedSessionUser();
   if (!me || !UUID.test(me.id)) return { error: "Sign in again to assign cases to yourself." };
   const res = await each(ids, (id) => patchDispute(id, { assignedTo: me.id }));
   revalidateDisputes(ids);

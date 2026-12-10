@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { staticSecurityHeaders } from "./src/lib/security-headers";
 
 /** Vendor photos are served from Supabase Storage (local stack or a hosted project). */
 const mediaHosts: NonNullable<NextConfig["images"]>["remotePatterns"] = [
@@ -20,7 +21,12 @@ if (custom) {
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  poweredByHeader: false,
   images: { remotePatterns: mediaHosts },
+  // The Content-Security-Policy is per request (nonce), so it is set in src/proxy.ts.
+  async headers() {
+    return [{ source: "/:path*", headers: staticSecurityHeaders(process.env.NODE_ENV === "production") }];
+  },
 };
 
 export default nextConfig;

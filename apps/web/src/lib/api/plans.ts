@@ -129,6 +129,18 @@ export async function getRefundRules(): Promise<RefundRule[]> {
   return listOf<RefundRule>(await api<unknown>("/api/config/refund-rules", { auth: "none", revalidate: 300 }));
 }
 
+export type PaymentConfig = { onlinePayments: boolean; testPayments: boolean };
+
+/** Whether checkout can take a payment online. Fails closed: unknown means "no online payment". */
+export async function getPaymentConfig(): Promise<PaymentConfig> {
+  try {
+    const raw = await api<Record<string, unknown>>("/api/config/booking-amount", { auth: "none" });
+    return { onlinePayments: raw?.onlinePayments === true, testPayments: raw?.testPayments === true };
+  } catch {
+    return { onlinePayments: false, testPayments: false };
+  }
+}
+
 /** "30+ days before: full refund" style line for a refund rule. */
 export function describeRefundRule(r: RefundRule): string {
   const when = r.minHoursBefore >= 48 ? `${Math.round(r.minHoursBefore / 24)}+ days before` : r.minHoursBefore > 0 ? `${r.minHoursBefore}+ hours before` : "Later than that";

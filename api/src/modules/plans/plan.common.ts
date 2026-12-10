@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import type { PlanStatus } from "@prisma/client";
 import { canTransition, PLAN_TRANSITIONS } from "@mehflix/shared";
 import { prisma } from "../../config/prisma";
-import { UnprocessableError } from "../../lib/errors";
+import { ConflictError, UnprocessableError } from "../../lib/errors";
 import { notify } from "../../lib/notify";
 
 export type Tx = Prisma.TransactionClient;
@@ -34,7 +34,11 @@ export async function setPlanStatus(
   if (!canTransition(PLAN_TRANSITIONS, plan.status, to)) {
     throw new UnprocessableError(`This plan can't move from ${plan.status.replace("_", " ")} to ${to.replace("_", " ")}.`);
   }
-  await tx.planRequest.update({ where: { id: plan.id }, data: { status: to, ...extra } });
+  // Compare-and-set: if another request moved the plan since it was read
+  // (pay racing cancel, two accepts), this one loses instead of overwriting.
+  const moved = await tx.planRequest.updateMany({ where: { id: plan.id, status: plan.status }, data: { status: to } });
+  if (moved.count !== 1) throw new ConflictError("This plan was just updated. Refresh and try again.");
+  if (Object.keys(extra).length > 0) await tx.planRequest.update({ where: { id: plan.id }, data: extra });
   await tx.planStatusEvent.create({
     data: { planRequestId: plan.id, fromStatus: plan.status, toStatus: to, actorUserId, reason: reason ?? null },
   });

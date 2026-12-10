@@ -4,10 +4,11 @@
  * Only import this from server components, route handlers and server actions:
  * it reads the session cookie, and the access token never reaches the browser.
  */
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { SESSION_COOKIE } from "./session-constants";
+import { API_URL } from "./config";
 
-export const API_URL = (process.env.MEHFLIX_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
+export { API_URL } from "./config";
 const TIMEOUT_MS = Number(process.env.MEHFLIX_API_TIMEOUT_MS ?? 8000);
 
 /** Error returned by the API (`{ error, details? }`) or by the network. */
@@ -48,6 +49,25 @@ export async function getAccessToken(): Promise<string | undefined> {
   return jar.get(SESSION_COOKIE)?.value || undefined;
 }
 
+/**
+ * Proves to the API that the call comes from this website (MEHFLIX_PROXY_KEY) and, for
+ * per-visitor calls, whose request it is, so the API rate-limits each visitor separately.
+ */
+async function visitorHeaders(withVisitorIp: boolean): Promise<Record<string, string>> {
+  const key = process.env.MEHFLIX_PROXY_KEY;
+  if (!key) return {};
+  const out: Record<string, string> = { "X-Mehflix-Proxy-Key": key };
+  if (!withVisitorIp) return out;
+  try {
+    const h = await headers();
+    const ip = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip")?.trim();
+    if (ip) out["X-Mehflix-Client-Ip"] = ip;
+  } catch {
+    // Outside a request (build time): no visitor to forward.
+  }
+  return out;
+}
+
 export async function api<T>(path: string, req: ApiRequest = {}): Promise<T> {
   const { method = "GET", query, body, auth = "optional", revalidate } = req;
 
@@ -67,6 +87,12 @@ export async function api<T>(path: string, req: ApiRequest = {}): Promise<T> {
     else if (auth === "required") throw new ApiError(401, "Sign in to continue.");
   }
 
+  const cached = revalidate !== undefined && method === "GET" && !headers.Authorization;
+  // Every visitor reaches the API through this server, so tell the API who the visitor
+  // is; it trusts this only with the shared key. Cached public reads are shared by all
+  // visitors, so they carry only the key (no visitor IP) and the cache stays shared.
+  Object.assign(headers, await visitorHeaders(!cached));
+
   let res: Response;
   try {
     res = await fetch(url, {
@@ -74,9 +100,7 @@ export async function api<T>(path: string, req: ApiRequest = {}): Promise<T> {
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(TIMEOUT_MS),
-      ...(revalidate !== undefined && method === "GET" && !headers.Authorization
-        ? { next: { revalidate } }
-        : { cache: "no-store" as const }),
+      ...(cached ? { next: { revalidate } } : { cache: "no-store" as const }),
     });
   } catch (err) {
     const reason = err instanceof Error && err.name === "TimeoutError" ? "timed out" : "is unreachable";

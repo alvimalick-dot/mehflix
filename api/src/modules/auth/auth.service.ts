@@ -6,6 +6,7 @@ import {
   AppError,
   BadRequestError,
   ConflictError,
+  ForbiddenError,
   NotFoundError,
   UnauthorizedError,
 } from "../../lib/errors";
@@ -88,23 +89,40 @@ function readDisplayName(metadata: Record<string, unknown> | undefined): string 
   return typeof value === "string" && value.trim().length > 0 ? value : undefined;
 }
 
+const STAFF_ROLES: readonly Role[] = [Role.super_admin, Role.reviewer, Role.coordinator];
+
+/**
+ * Finds or creates the Mehflix account for a Supabase login. Signing up or in never
+ * changes an existing account's roles, and never moves an account to another login.
+ */
 async function provisionUser(input: ProvisionInput): Promise<UserWithRelations> {
   const email = normalizeEmail(input.email);
 
+  const linked = await prisma.user.findUnique({ where: { authUserId: input.authUserId }, include: userWithRelations });
+  if (linked) return linked;
+
   const existing = await prisma.user.findFirst({
-    where: { OR: [{ authUserId: input.authUserId }, { email }] },
+    where: { email: { equals: email, mode: "insensitive" } },
     include: userWithRelations,
   });
 
   if (existing) {
-    if (existing.authUserId !== input.authUserId) {
-      return prisma.user.update({
-        where: { id: existing.id },
-        data: { authUserId: input.authUserId },
-        include: userWithRelations,
-      });
+    // Already linked to a different login: refuse instead of handing the account
+    // (history, roles) to whoever now holds this email.
+    if (existing.authUserId) {
+      throw new ConflictError("An account with this email already exists. Sign in to that account instead.");
     }
-    return existing;
+    // An unclaimed record (created by the team or a seed) holding staff powers is never
+    // claimed by self-service sign-up on the live site.
+    // Read at call time so tests can exercise production mode.
+    if (process.env.NODE_ENV === "production" && existing.roles.some((r) => STAFF_ROLES.includes(r.role))) {
+      throw new ForbiddenError("This account can't be activated by signing up. Contact Mehflix support.");
+    }
+    return prisma.user.update({
+      where: { id: existing.id },
+      data: { authUserId: input.authUserId },
+      include: userWithRelations,
+    });
   }
 
   const fallbackName = input.displayName?.trim() || email.split("@")[0] || "Member";
@@ -142,13 +160,19 @@ export async function register(input: RegisterInput): Promise<AuthResult> {
     throw new BadRequestError("Supabase did not return a user.");
   }
 
-  await provisionUser({
-    authUserId: data.user.id,
-    email,
-    phone: input.phone ?? null,
-    displayName: input.displayName,
-    role: roleToEnum(input.role),
-  });
+  try {
+    await provisionUser({
+      authUserId: data.user.id,
+      email,
+      phone: input.phone ?? null,
+      displayName: input.displayName,
+      role: roleToEnum(input.role),
+    });
+  } catch (err) {
+    // Don't leave a Supabase login behind for an account we refused to create.
+    await supabaseAdmin.auth.admin.deleteUser(data.user.id).catch(() => undefined);
+    throw err;
+  }
 
   const login = await supabaseAnon.auth.signInWithPassword({ email, password: input.password });
   if (login.error) {

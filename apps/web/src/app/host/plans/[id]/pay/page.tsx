@@ -7,7 +7,7 @@ import { Card, KeyValue, PageHeader } from "@/components/ui";
 import { LoadError } from "@/components/ui/load-error";
 import { ApiError } from "@/lib/api/client";
 import { loadOrError, rupees } from "@/lib/api/load";
-import { describeRefundRule, getMyPlan, getRefundRules } from "@/lib/api/plans";
+import { describeRefundRule, getMyPlan, getPaymentConfig, getRefundRules } from "@/lib/api/plans";
 import { pkr } from "@/lib/cn";
 
 export const metadata: Metadata = { title: "Pay booking amount · MEHFLIX" };
@@ -17,7 +17,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export default async function PayPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!UUID.test(id)) notFound();
-  const [loaded, rules] = await Promise.all([
+  const [loaded, rules, payments] = await Promise.all([
     loadOrError(
       async () => {
         try {
@@ -30,6 +30,7 @@ export default async function PayPage({ params }: { params: Promise<{ id: string
       { signInNext: `/host/plans/${id}/pay` },
     ),
     loadOrError(getRefundRules),
+    getPaymentConfig(),
   ]);
   if (!loaded.ok) {
     return (
@@ -56,7 +57,9 @@ export default async function PayPage({ params }: { params: Promise<{ id: string
         subtitle="This secures your vendors for your dates."
       />
 
-      <p className="mb-6 border-[1.5px] border-warning bg-rev-yellow px-4 py-3 text-sm font-bold">Test payment: no money is charged.</p>
+      {payments.testPayments ? (
+        <p className="mb-6 border-[1.5px] border-warning bg-rev-yellow px-4 py-3 text-sm font-bold">Test payment: no money is charged.</p>
+      ) : null}
 
       <Card title="Summary">
         <KeyValue
@@ -83,18 +86,24 @@ export default async function PayPage({ params }: { params: Promise<{ id: string
         )}
       </Card>
 
-      <ActionForm
-        action={payBookingAmount}
-        hidden={{ planId: p.id, idempotencyKey: randomUUID() }}
-        submitLabel={`Pay ${pkr(rupees(p.payment.bookingAmountMinor))}`}
-        pendingLabel="Paying…"
-        size="lg"
-        className="mt-6"
-      >
-        <label className="flex min-h-11 items-center gap-3 text-sm">
-          <input type="checkbox" name="agree" required className="size-5" /> I’ve read the cancellation rules.
-        </label>
-      </ActionForm>
+      {payments.onlinePayments ? (
+        <ActionForm
+          action={payBookingAmount}
+          hidden={{ planId: p.id, idempotencyKey: randomUUID() }}
+          submitLabel={`Pay ${pkr(rupees(p.payment.bookingAmountMinor))}`}
+          pendingLabel="Paying…"
+          size="lg"
+          className="mt-6"
+        >
+          <label className="flex min-h-11 items-center gap-3 text-sm">
+            <input type="checkbox" name="agree" required className="size-5" /> I’ve read the cancellation rules.
+          </label>
+        </ActionForm>
+      ) : (
+        <p role="status" className="mt-6 border-[1.5px] border-ink px-4 py-3 text-sm font-bold">
+          Online payment is coming soon. Our team will contact you to arrange payment.
+        </p>
+      )}
     </div>
   );
 }

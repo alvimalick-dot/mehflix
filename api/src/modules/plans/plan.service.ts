@@ -431,6 +431,9 @@ export async function payBookingAmount(userId: string, planId: string, idempoten
 
   try {
     await prisma.$transaction(async (tx: Tx) => {
+      // Claim the plan first: a concurrent payment waits on this row lock and then
+      // fails the status check cleanly, instead of deadlocking on booking inserts.
+      await setPlanStatus(tx, plan, "booked", userId, `${charge.provider} booking amount`, { bookedAt: new Date() });
       const payment = await tx.payment.create({
         data: {
           planRequestId: planId,
@@ -468,7 +471,6 @@ export async function payBookingAmount(userId: string, planId: string, idempoten
           data: { bookingId: booking.id, fromStatus: null, toStatus: "paid", actorUserId: userId, reason: "Booked by Mehflix for a customer plan" },
         });
       }
-      await setPlanStatus(tx, plan, "booked", userId, `${charge.provider} booking amount`, { bookedAt: new Date() });
       await tx.event.update({ where: { id: plan.eventId }, data: { status: "booked" } });
     });
   } catch (err) {
