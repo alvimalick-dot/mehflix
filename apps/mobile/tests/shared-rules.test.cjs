@@ -6,6 +6,8 @@ const {
   missingForSubmit,
   priceText,
   toSubmitBody,
+  vendorAvailabilitySchema,
+  vendorRequestResponseSchema,
 } = require("@mehflix/shared");
 
 const draft = {
@@ -55,4 +57,15 @@ test("rejects duplicate vendors for the same session and enforces item limits", 
   const duplicate = { ...draft, items: [...draft.items, { ...draft.items[0] }] };
   assert.equal(guestPlanDraftSchema.safeParse(duplicate).success, false);
   assert.equal(guestPlanDraftSchema.safeParse({ ...draft, items: Array(31).fill(draft.items[0]) }).success, false);
+});
+
+test("validates vendor responses and PKT availability blocks with shared schemas", () => {
+  assert.equal(vendorRequestResponseSchema.safeParse({ available: true, priceMinor: 125000 }).success, true);
+  assert.equal(vendorRequestResponseSchema.safeParse({ available: false, priceMinor: 125000 }).success, false);
+  assert.equal(vendorAvailabilitySchema.safeParse({
+    kind: "blackout",
+    startAt: "2027-06-17T19:00:00.000Z",
+    endAt: "2027-06-18T19:00:00.000Z",
+    timezone: "Asia/Karachi",
+  }).success, true);
 });

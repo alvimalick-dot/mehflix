@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 import { router, useLocalSearchParams } from "expo-router";
 import { apiLoginSchema, apiRegisterSchema } from "@mehflix/shared";
 
-import { useAuth } from "@/src/auth";
+import { useAuth, type AuthUser } from "@/src/auth";
 import { MobileApiError } from "@/src/api";
 import { colors } from "@/src/theme";
 
@@ -20,7 +20,7 @@ export default function SignInScreen() {
 
   async function submit() {
     setError("");
-    let action: () => Promise<void>;
+    let action: () => Promise<AuthUser>;
     if (mode === "login") {
       const parsed = apiLoginSchema.safeParse({ email: email.trim(), password });
       if (!parsed.success) {
@@ -38,9 +38,11 @@ export default function SignInScreen() {
     }
     setBusy(true);
     try {
-      await action();
-      if (next === "send-plan") router.replace({ pathname: "/(tabs)/plan", params: { confirm: "1" } });
-      else router.replace("/(tabs)/account");
+      const signedInUser = await action();
+      if (signedInUser.roles.some((item) => item === "coordinator" || item === "super_admin")) router.replace("/team");
+      else if (signedInUser.roles.includes("vendor")) router.replace("/(vendor)");
+      else if (next === "send-plan") router.replace({ pathname: "/(tabs)/plan", params: { confirm: "1" } });
+      else router.replace("/(tabs)");
     } catch (err) {
       setError(err instanceof MobileApiError ? err.message : "Sign-in failed.");
     } finally {

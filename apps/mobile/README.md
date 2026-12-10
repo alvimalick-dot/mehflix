@@ -19,6 +19,18 @@ Use the PC's LAN IP when testing on a phone; `localhost` refers to the phone.
 Only the Supabase anon key belongs in the app. Never add a service-role key or
 other server secret.
 
+## Available mobile flows
+
+Customers can browse vendors, keep a guest plan, send it after signing in, view
+plans and proposals, message the Mehflix team, manage cancellation and reviews,
+and read plan notifications. Vendors can view requests from the Mehflix team,
+respond with availability and their cost, view bookings and earnings, and block
+or unblock dates. Coordinator and admin accounts are directed to the website.
+
+Push notifications and real-device end-to-end verification are not implemented
+yet. The vendor listing, package, subscription, verification and media tools
+remain website-only.
+
 ## Checks
 
 ```powershell
