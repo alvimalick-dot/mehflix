@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
+import { priceText, type PriceDisplay } from "@mehflix/shared";
 
 import { api, MobileApiError } from "@/src/api";
 import { colors } from "@/src/theme";
@@ -12,22 +13,9 @@ type Vendor = {
   ratingAvg?: number;
   trustTier?: string;
   city?: { name?: string };
-  category?: { name?: string };
-  priceDisplay?: { mode: string; from: string | null; to: string | null; unit: string | null } | null;
+  category?: { name?: string; slug?: string };
+  priceDisplay?: PriceDisplay | null;
 };
-
-function priceText(vendor: Vendor) {
-  const category = vendor.category?.name?.toLowerCase() ?? "";
-  if (category.includes("venue") && vendor.priceDisplay?.from) {
-    return `From PKR ${(Number(vendor.priceDisplay.from) / 100).toLocaleString("en-PK")} (venue only)`;
-  }
-  if (category.includes("catering") && vendor.priceDisplay?.from) {
-    const from = Number(vendor.priceDisplay.from) / 100;
-    const to = vendor.priceDisplay.to ? Number(vendor.priceDisplay.to) / 100 : null;
-    return to ? `PKR ${from.toLocaleString("en-PK")} – ${to.toLocaleString("en-PK")} per head` : `From PKR ${from.toLocaleString("en-PK")}`;
-  }
-  return "Priced by our team";
-}
 
 export default function ExploreScreen() {
   const [vendors, setVendors] = useState<Vendor[]>([]);
@@ -40,7 +28,7 @@ export default function ExploreScreen() {
     setError("");
     try {
       const params = new URLSearchParams({ page: "1", pageSize: "30" });
-      if (query) params.set("search", query);
+      if (query) params.set("q", query);
       const data = await api<{ data?: Vendor[] } | Vendor[]>(`/api/vendors?${params}`);
       setVendors(Array.isArray(data) ? data : data.data ?? []);
     } catch (err) {
@@ -56,7 +44,7 @@ export default function ExploreScreen() {
   return (
     <View style={styles.container}>
       <TextInput value={search} onChangeText={setSearch} onSubmitEditing={() => void load(search)} placeholder="Search vendors" placeholderTextColor={colors.muted} style={styles.search} returnKeyType="search" />
-      {loading ? <ActivityIndicator size="large" color={colors.plum} style={{ marginTop: 40 }} /> : error ? (
+      {loading ?       <ActivityIndicator size="large" color={colors.red} style={{ marginTop: 40 }} /> : error ? (
         <Pressable onPress={() => void load(search)}><Text style={styles.error}>{error}</Text></Pressable>
       ) : (
         <FlatList
@@ -71,7 +59,7 @@ export default function ExploreScreen() {
                 {item.trustTier === "trusted" || item.trustTier === "verified" ? <Text style={styles.badge}>Verified</Text> : null}
               </View>
               <Text style={styles.meta}>{item.category?.name ?? "Vendor"} · {item.city?.name ?? "Pakistan"}</Text>
-              <Text style={styles.price}>{priceText(item)}</Text>
+              <Text style={styles.price}>{priceText(item.priceDisplay, item.category?.slug ?? "")}</Text>
               {item.ratingAvg ? <Text style={styles.rating}>{item.ratingAvg.toFixed(1)} rating</Text> : null}
             </Pressable>
           )}
@@ -83,16 +71,16 @@ export default function ExploreScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.cream },
-  search: { margin: 16, marginBottom: 8, minHeight: 48, borderWidth: 1, borderColor: colors.line, borderRadius: 12, backgroundColor: colors.white, paddingHorizontal: 14, color: colors.ink },
+  container: { flex: 1, backgroundColor: colors.paper },
+  search: { margin: 16, marginBottom: 8, minHeight: 48, borderWidth: 1, borderColor: colors.line, borderRadius: 12, backgroundColor: colors.white, paddingHorizontal: 14, color: colors.navy },
   list: { padding: 16, paddingTop: 8, gap: 12 },
   card: { borderWidth: 1, borderColor: colors.line, borderRadius: 16, backgroundColor: colors.white, padding: 16, gap: 6 },
   cardHeader: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
-  name: { flex: 1, color: colors.ink, fontSize: 18, fontWeight: "800" },
+  name: { flex: 1, color: colors.navy, fontSize: 18, fontWeight: "800" },
   badge: { borderRadius: 999, backgroundColor: "#E5F2EC", color: colors.success, paddingHorizontal: 9, paddingVertical: 4, fontSize: 12, fontWeight: "800" },
   meta: { color: colors.muted, fontSize: 13 },
-  price: { color: colors.plum, fontSize: 15, fontWeight: "800" },
+  price: { color: colors.red, fontSize: 15, fontWeight: "800" },
   rating: { color: colors.muted, fontSize: 12 },
   empty: { textAlign: "center", color: colors.muted, marginTop: 32 },
-  error: { margin: 16, color: colors.danger, textAlign: "center" },
+  error: { margin: 16, color: colors.red, textAlign: "center" },
 });

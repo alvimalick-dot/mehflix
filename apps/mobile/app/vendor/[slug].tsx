@@ -17,13 +17,12 @@ type Vendor = {
   trustTier?: string;
   city?: { name?: string };
   category?: { name?: string; slug?: string };
-  fields?: Record<string, unknown>;
   packages?: Package[];
 };
 
 export default function VendorDetailScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
-  const { addItem, items } = usePlan();
+  const { addItem, draft, loading: draftLoading, error: draftError } = usePlan();
   const [vendor, setVendor] = useState<Vendor | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -37,13 +36,13 @@ export default function VendorDetailScreen() {
       .finally(() => setLoading(false));
   }, [slug]);
 
-  if (loading) return <View style={styles.center}><ActivityIndicator color={colors.plum} /></View>;
+  if (loading) return <View style={styles.center}><ActivityIndicator color={colors.red} /></View>;
   if (error || !vendor) return <View style={styles.center}><Text style={styles.error}>{error || "Vendor not found."}</Text></View>;
 
-  const inPlan = items.some((item) => item.vendorId === vendor.id);
-  function add() {
-    addItem({ vendorId: vendor!.id, vendorName: vendor!.businessName });
-    setAdded(true);
+  const inPlan = draft?.items.some((item) => item.vendorId === vendor.id) ?? false;
+  async function add() {
+    const success = await addItem({ vendorId: vendor!.id, slug: vendor!.slug, vendorName: vendor!.businessName });
+    if (success) setAdded(true);
   }
 
   return (
@@ -64,42 +63,34 @@ export default function VendorDetailScreen() {
         ))}
       </View>
 
-      {Object.keys(vendor.fields ?? {}).length > 0 ? (
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>Details</Text>
-          {Object.entries(vendor.fields ?? {}).slice(0, 8).map(([key, value]) => (
-            <Text key={key} style={styles.detail}>{key.replaceAll("_", " ")}: {String(value)}</Text>
-          ))}
-        </View>
-      ) : null}
-
-      <Pressable style={[styles.primary, (inPlan || added) && styles.disabled]} disabled={inPlan || added} onPress={add}>
+      {draftError ? <Text style={styles.error}>{draftError}</Text> : null}
+      <Pressable style={[styles.primary, (inPlan || added || draftLoading) && styles.disabled]} disabled={inPlan || added || draftLoading} onPress={() => void add()}>
         <Text style={styles.primaryText}>{inPlan || added ? "Added to your plan" : "Add to my plan"}</Text>
       </Pressable>
-      {(inPlan || added) ? <Pressable style={styles.secondary} onPress={() => router.push("/(tabs)/two")}><Text style={styles.secondaryText}>View my plan</Text></Pressable> : null}
+      {(inPlan || added) ? <Pressable style={styles.secondary} onPress={() => router.push("/(tabs)/plan")}><Text style={styles.secondaryText}>View my plan</Text></Pressable> : null}
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.cream },
+  container: { flex: 1, backgroundColor: colors.paper },
   content: { padding: 16, paddingBottom: 40 },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.cream, padding: 20 },
-  title: { color: colors.plum, fontSize: 28, fontWeight: "800" },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.paper, padding: 20 },
+  title: { color: colors.navy, fontSize: 28, fontWeight: "800" },
   meta: { color: colors.muted, marginTop: 6 },
-  rating: { color: colors.ink, marginTop: 8, fontWeight: "700" },
-  description: { color: colors.ink, lineHeight: 22, marginTop: 12 },
+  rating: { color: colors.navy, marginTop: 8, fontWeight: "700" },
+  description: { color: colors.navy, lineHeight: 22, marginTop: 12 },
   card: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.line, borderRadius: 16, padding: 16, marginTop: 16 },
-  sectionTitle: { color: colors.ink, fontSize: 18, fontWeight: "800", marginBottom: 8 },
+  sectionTitle: { color: colors.navy, fontSize: 18, fontWeight: "800", marginBottom: 8 },
   package: { borderTopWidth: 1, borderTopColor: colors.line, paddingVertical: 12 },
-  packageName: { color: colors.ink, fontWeight: "800" },
+  packageName: { color: colors.navy, fontWeight: "800" },
   muted: { color: colors.muted, marginTop: 4 },
-  price: { color: colors.plum, marginTop: 6, fontWeight: "800" },
-  detail: { color: colors.ink, marginTop: 5, textTransform: "capitalize" },
-  primary: { minHeight: 52, borderRadius: 12, backgroundColor: colors.plum, alignItems: "center", justifyContent: "center", marginTop: 16 },
+  price: { color: colors.red, marginTop: 6, fontWeight: "800" },
+  detail: { color: colors.navy, marginTop: 5, textTransform: "capitalize" },
+  primary: { minHeight: 52, borderRadius: 12, backgroundColor: colors.red, alignItems: "center", justifyContent: "center", marginTop: 16 },
   disabled: { opacity: 0.55 },
   primaryText: { color: colors.white, fontWeight: "800", fontSize: 16 },
-  secondary: { minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: colors.plum, alignItems: "center", justifyContent: "center", marginTop: 10 },
-  secondaryText: { color: colors.plum, fontWeight: "800" },
-  error: { color: colors.danger, textAlign: "center" },
+  secondary: { minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: colors.navy, alignItems: "center", justifyContent: "center", marginTop: 10 },
+  secondaryText: { color: colors.navy, fontWeight: "800" },
+  error: { color: colors.red, textAlign: "center" },
 });

@@ -5,9 +5,9 @@ export default function TabLayout() {
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: colors.plum,
-        headerStyle: { backgroundColor: colors.cream },
-        headerTintColor: colors.plum,
+        tabBarActiveTintColor: colors.red,
+        headerStyle: { backgroundColor: colors.paper },
+        headerTintColor: colors.navy,
       }}>
       <Tabs.Screen
         name="index"
@@ -16,7 +16,7 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="two"
+        name="plan"
         options={{
           title: 'My plan',
         }}

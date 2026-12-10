@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
+import { apiLoginSchema, apiRegisterSchema } from "@mehflix/shared";
 
 import { useAuth } from "@/src/auth";
 import { MobileApiError } from "@/src/api";
@@ -17,11 +18,26 @@ export default function SignInScreen() {
   const [busy, setBusy] = useState(false);
 
   async function submit() {
-    setBusy(true);
     setError("");
+    let action: () => Promise<void>;
+    if (mode === "login") {
+      const parsed = apiLoginSchema.safeParse({ email: email.trim(), password });
+      if (!parsed.success) {
+        setError(parsed.error.issues[0]?.message ?? "Check your details and try again.");
+        return;
+      }
+      action = () => login(parsed.data.email, parsed.data.password);
+    } else {
+      const parsed = apiRegisterSchema.safeParse({ email: email.trim(), password, displayName: displayName.trim(), role });
+      if (!parsed.success) {
+        setError(parsed.error.issues[0]?.message ?? "Check your details and try again.");
+        return;
+      }
+      action = () => register(parsed.data);
+    }
+    setBusy(true);
     try {
-      if (mode === "login") await login(email.trim(), password);
-      else await register({ email: email.trim(), password, displayName: displayName.trim(), role });
+      await action();
       router.replace("/(tabs)/account");
     } catch (err) {
       setError(err instanceof MobileApiError ? err.message : "Sign-in failed.");
@@ -58,18 +74,18 @@ export default function SignInScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.cream },
+  container: { flex: 1, backgroundColor: colors.paper },
   content: { padding: 20, paddingTop: 28 },
-  title: { color: colors.plum, fontSize: 28, fontWeight: "800", marginBottom: 18 },
+  title: { color: colors.navy, fontSize: 28, fontWeight: "800", marginBottom: 18 },
   segment: { flexDirection: "row", borderWidth: 1, borderColor: colors.line, borderRadius: 12, overflow: "hidden", marginBottom: 14 },
   segmentButton: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", backgroundColor: colors.white, paddingHorizontal: 6 },
-  segmentActive: { backgroundColor: colors.plum },
-  segmentText: { color: colors.ink, fontWeight: "700", fontSize: 12, textAlign: "center" },
+  segmentActive: { backgroundColor: colors.navy },
+  segmentText: { color: colors.navy, fontWeight: "700", fontSize: 12, textAlign: "center" },
   segmentTextActive: { color: colors.white },
-  label: { color: colors.ink, fontWeight: "700", marginTop: 8, marginBottom: 6 },
-  input: { minHeight: 48, borderWidth: 1, borderColor: colors.line, borderRadius: 10, backgroundColor: colors.white, paddingHorizontal: 12, color: colors.ink },
-  error: { color: colors.danger, marginTop: 12 },
-  primary: { minHeight: 52, borderRadius: 12, backgroundColor: colors.plum, alignItems: "center", justifyContent: "center", marginTop: 18 },
+  label: { color: colors.navy, fontWeight: "700", marginTop: 8, marginBottom: 6 },
+  input: { minHeight: 48, borderWidth: 1, borderColor: colors.line, borderRadius: 10, backgroundColor: colors.white, paddingHorizontal: 12, color: colors.navy },
+  error: { color: colors.red, marginTop: 12 },
+  primary: { minHeight: 52, borderRadius: 12, backgroundColor: colors.red, alignItems: "center", justifyContent: "center", marginTop: 18 },
   disabled: { opacity: 0.55 },
   primaryText: { color: colors.white, fontSize: 16, fontWeight: "800" },
 });
