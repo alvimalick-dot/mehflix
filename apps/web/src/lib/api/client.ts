@@ -6,8 +6,9 @@
  */
 import { cookies } from "next/headers";
 import { SESSION_COOKIE } from "./session-constants";
+import { API_URL } from "./config";
 
-export const API_URL = (process.env.MEHFLIX_API_URL ?? "http://localhost:4000").replace(/\/$/, "");
+export { API_URL } from "./config";
 const TIMEOUT_MS = Number(process.env.MEHFLIX_API_TIMEOUT_MS ?? 8000);
 
 /** Error returned by the API (`{ error, details? }`) or by the network. */
